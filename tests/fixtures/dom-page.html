@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: DOM Page</title>
+  </head>
+  <body>
+    <h1>No canvas here</h1>
+    <form>
+      <input name="username" type="text" />
+      <input name="password" type="password" />
+      <button type="submit">Sign in</button>
+    </form>
+    <iframe title="same-origin frame" src="about:blank" width="200" height="100"></iframe>
+    <script>
+      console.warn("fixture warning");
+      setTimeout(() => { throw new Error("fixture page error"); }, 10);
+      fetch("/missing-on-purpose").catch(() => {});
+    </script>
+  </body>
+</html>

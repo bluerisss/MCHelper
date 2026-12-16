@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Portal (slow SPA render)</title>
+  </head>
+  <body class="portal">
+    <!-- #portal exists immediately; the account card only appears later. This
+         reproduces the race that made a restored session look anonymous. -->
+    <div id="portal">
+      <header class="pt-header"><a class="pt-logo">Magic Campus</a></header>
+      <main></main>
+    </div>
+    <script>
+      const authenticated = new URLSearchParams(location.search).get("auth") === "1";
+      setTimeout(() => {
+        document.querySelector("main").innerHTML = authenticated
+          ? '<section class="pt-card"><h2 class="pt-card-title">Tài khoản</h2>' +
+            "<p>Xin chào, fixture-user</p><button type='button'>Đăng xuất</button></section>"
+          : '<section class="pt-card"><h2 class="pt-card-title">Tài khoản</h2>' +
+            '<form class="pt-form">' +
+            '<label class="pt-field"><span>Tên tài khoản</span><input class="pt-input" type="text" name="username" /></label>' +
+            '<label class="pt-field"><span>Mật khẩu</span><input class="pt-input" type="password" name="password" /></label>' +
+            '<div class="pt-notice"></div><button class="pt-btn" type="submit">Đăng nhập</button></form></section>';
+      }, 700);
+    </script>
+  </body>
+</html>

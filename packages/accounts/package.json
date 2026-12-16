@@ -1,0 +1,14 @@
+{
+  "name": "@gamepilot/accounts",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Account registry and multi-account session management.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gamepilot/browser-runtime": "workspace:*",
+    "@gamepilot/core": "workspace:*"
+  }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Canvas Game</title>
+    <style>
+      body { margin: 0; background: #101418; }
+      #stage { position: absolute; left: 40px; top: 30px; }
+      /* Backing store 800x600 rendered into a 400x300 CSS box: 0.5x scaling. */
+      #stage { width: 400px; height: 300px; }
+      #hud { position: fixed; left: 0; top: 0; width: 100%; height: 60px; background: #223; z-index: 10; }
+      #hidden-canvas { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="hud">HUD overlay</div>
+    <canvas id="stage" width="800" height="600"></canvas>
+    <canvas id="hidden-canvas" width="10" height="10"></canvas>
+    <p id="log">no clicks</p>
+    <script>
+      const stage = document.getElementById("stage");
+      const ctx = stage.getContext("2d");
+      ctx.fillStyle = "#3a6";
+      ctx.fillRect(0, 0, 800, 600);
+      document.getElementById("hidden-canvas").getContext("2d");
+      let clicks = 0;
+      stage.addEventListener("click", () => {
+        clicks += 1;
+        document.getElementById("log").textContent = "clicks: " + clicks;
+      });
+    </script>
+  </body>
+</html>

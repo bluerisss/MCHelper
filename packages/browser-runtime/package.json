@@ -1,0 +1,14 @@
+{
+  "name": "@gamepilot/browser-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright-backed BrowserRuntime implementation. Contains no game-specific logic.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gamepilot/core": "workspace:*",
+    "playwright": "^1.49.1"
+  }
+}

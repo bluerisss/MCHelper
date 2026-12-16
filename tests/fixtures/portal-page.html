@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Portal</title>
+  </head>
+  <body class="portal">
+    <div id="portal">
+      <header class="pt-header"><a class="pt-logo">Magic Campus</a></header>
+      <main>
+        <section class="pt-card">
+          <h2 class="pt-card-title">Tài khoản</h2>
+          <div class="pt-tabs"><button class="pt-tab active" type="button">Đăng nhập</button></div>
+          <form class="pt-form">
+            <label class="pt-field"><span>Tên tài khoản</span>
+              <input class="pt-input" type="text" name="username" /></label>
+            <label class="pt-field"><span>Mật khẩu</span>
+              <input class="pt-input" type="password" name="password" /></label>
+            <div class="pt-notice"></div>
+            <button class="pt-btn" type="submit">Đăng nhập</button>
+          </form>
+        </section>
+      </main>
+    </div>
+    <script>
+      // Stand-in for the portal's own auth flow. Accepts one fixed test
+      // credential pair; nothing here talks to the real game.
+      document.querySelector("form.pt-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const ok = form.username.value === "fixture-user" && form.password.value === "fixture-pass";
+        if (ok) {
+          document.querySelector("section.pt-card").innerHTML =
+            "<h2 class='pt-card-title'>Tài khoản</h2><p>Xin chào, fixture-user</p>" +
+            "<button type='button'>Đăng xuất</button>";
+        } else {
+          document.querySelector(".pt-notice").textContent = "Sai tên tài khoản hoặc mật khẩu";
+        }
+      });
+    </script>
+  </body>
+</html>

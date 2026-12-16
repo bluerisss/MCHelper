@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+accounts.json
+!accounts.example.json
+
+# Runtime artifacts (screenshots may contain account state)
+artifacts/screenshots/
+artifacts/metadata/
+.gamepilot/
+user-data/

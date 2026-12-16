@@ -1,0 +1,24 @@
+{
+  "name": "@gamepilot/cli",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "GamePilot CLI: discovery, multi-account sessions and HUD inspection.",
+  "scripts": {
+    "discover": "tsx src/cli.ts discover",
+    "click": "tsx src/cli.ts click",
+    "accounts": "tsx src/cli.ts accounts",
+    "login": "tsx src/cli.ts login",
+    "status": "tsx src/cli.ts status",
+    "hud": "tsx src/cli.ts hud"
+  },
+  "dependencies": {
+    "@gamepilot/accounts": "workspace:*",
+    "@gamepilot/adapter-magic-campus": "workspace:*",
+    "@gamepilot/browser-runtime": "workspace:*",
+    "@gamepilot/core": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2"
+  }
+}

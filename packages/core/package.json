@@ -1,0 +1,10 @@
+{
+  "name": "@gamepilot/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Game-agnostic contracts and pure helpers for GamePilot.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

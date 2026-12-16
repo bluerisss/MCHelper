@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Hybrid Client</title>
+    <style>
+      body { margin: 0; }
+      #game { position: fixed; inset: 0; }
+      #game canvas { display: block; }
+      #stage-frame { position: fixed; inset: 0; pointer-events: none; }
+      #stage { position: absolute; inset: 0; pointer-events: none; }
+      #stage > div { position: absolute; pointer-events: auto; width: 120px; height: 40px; }
+      #ui { position: fixed; inset: 0; pointer-events: none; }
+      .cs-screen { position: fixed; inset: 0; pointer-events: auto; }
+      .cs-frame {
+        position: absolute; left: 50%; top: 50%;
+        width: 900px; height: 570px;
+        transform: translate(-50%, -50%) scale(1.5);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"><canvas width="1600" height="900" style="width:1600px;height:900px"></canvas></div>
+    <div id="stage-frame"><div id="stage"></div></div>
+    <div id="ui">
+      <div class="cs-screen">
+        <div class="cs-frame">
+          <div>Chọn nhân vật</div>
+          <button class="mc-btn cs-btn" type="button">Tạo nhân vật</button>
+          <button class="mc-btn cs-btn" type="button">Vào game</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      document.querySelector("#game canvas").getContext("webgl2");
+
+      // Mirrors the live client: entering the world empties #ui and builds the
+      // HUD under #stage instead.
+      document.querySelector('.cs-frame button:nth-of-type(2)').addEventListener("click", () => {
+        document.getElementById("ui").innerHTML = "";
+        document.getElementById("stage").innerHTML =
+          '<div class="hud-userbar"><span>Whitenass</span></div>' +
+          '<div class="hud-minimap"><div class="hud-red-btn">Auto</div></div>' +
+          '<div class="quest-tracker">Nhiệm vụ</div>' +
+          '<div class="hud-chat"><div class="hud-chat-btn">Gửi</div></div>';
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: In-game HUD</title>
+    <style>
+      body { margin: 0; }
+      #game { position: fixed; inset: 0; }
+      #game canvas { display: block; }
+      /* Mirrors the live client: the layer roots ignore pointer events and
+         individual HUD widgets opt back in. */
+      #stage-frame { position: fixed; inset: 0; pointer-events: none; }
+      #stage { position: absolute; inset: 0; pointer-events: none; }
+      #stage > * { position: absolute; pointer-events: auto; }
+      .hud-self { left: 4px; top: 0; width: 320px; height: 100px; }
+      .hud-pet { left: 8px; top: 120px; width: 180px; height: 46px; }
+      .hud-minimap { right: 0; top: 0; width: 220px; height: 300px; }
+      .hud-userbar { left: 1135px; top: 795px; width: 460px; height: 52px; }
+      .hud-chat { left: 10px; top: 660px; width: 430px; height: 120px; }
+      .hud-chat-bar { left: 10px; top: 820px; width: 430px; height: 36px; }
+      .act-strip { left: 922px; top: 4px; width: 450px; height: 60px; }
+      .quest-tracker { left: 600px; top: 200px; width: 200px; height: 90px; }
+      .quest-tracker.collapsed { display: none; }
+      .mc-win { left: 475px; top: 54px; width: 650px; height: 450px; background: #123; z-index: 52; }
+      .hud-fun { left: 1471px; top: 325px; width: 124px; height: 150px; }
+      .covered-target { left: 500px; top: 300px; width: 80px; height: 30px; }
+      .blocker { left: 450px; top: 250px; width: 300px; height: 200px; background: rgba(0,0,0,.5); z-index: 99; }
+    </style>
+  </head>
+  <body>
+    <div id="game"><canvas width="1600" height="900" style="width:1600px;height:900px"></canvas></div>
+    <div id="stage-frame">
+      <div id="stage">
+        <div class="hud-portrait hud-self">
+          <span class="hud-vip-badge vip-gem-icon level-3"></span>
+          <div class="hud-label hud-level hud-lv">70</div>
+          <div class="hud-label hud-name">Redduss</div>
+          <div class="hud-bar hud-bar-hp"></div>
+          <div class="hud-bar hud-bar-mp"></div>
+          <div class="hud-bar hud-bar-exp"></div>
+          <div class="skin skin-btn hud-label-btn hud-up">Up</div>
+        </div>
+
+        <div class="hud-portrait hud-pet">
+          <div class="hud-label hud-level hud-lv">69</div>
+          <div class="hud-label hud-name">Nấm Điện</div>
+        </div>
+
+        <div class="hud-minimap">
+          <div class="skin"><div class="hud-strip-text">Điêu Linh Thôn 33,110</div></div>
+          <div class="skin"><div class="hud-strip-text">Mạng:Tốt Delay:54 ms</div></div>
+          <div class="skin"><div class="hud-strip-text">Online: 314 người</div></div>
+          <div class="hud-fun">
+            <div class="hud-red-btn">Donate</div>
+            <div class="hud-red-btn">Chế tạo</div>
+            <div class="hud-red-btn">Ủy thác</div>
+          </div>
+        </div>
+
+        <div class="hud-userbar">
+          <div class="hud-skillbar"><div class="hud-slots"><i>1</i><i>2</i><i>3</i></div></div>
+          <div class="skin skin-btn hud-auto">Auto tắt</div>
+        </div>
+
+        <div class="act-strip">
+          <div class="act-icon skin"><div class="activity-label">Phúc Lợi</div></div>
+          <div class="act-icon skin"><div class="activity-label">Shop VIP</div></div>
+        </div>
+
+        <div class="quest-tracker">
+          <div class="qt-head"><span class="qt-title">Nhiệm vụ</span><button class="qt-fold">▲</button><button class="qt-close">×</button></div>
+          <div class="qt-list"><div>Săn 10 Lang Yêu</div><div>Nói chuyện với Trưởng Thôn</div></div>
+        </div>
+
+        <div class="hud-chat"><p class="hud-chat-line">[Hệ thống] Đã vào Điêu Linh Thôn (map 55, 2000×1440, 8 NPC)</p></div>
+        <div class="hud-chat-bar">
+          <div class="hud-chat-channel">Hiện tại↑</div>
+          <form><input type="text" /></form>
+          <div class="hud-chat-btn hud-chat-send">Gửi</div>
+        </div>
+
+        <div class="covered-target">Covered</div>
+        <div class="blocker"></div>
+
+        <div class="mc-win act-win">
+          <div class="mc-title">Lợi ích</div>
+          <button class="mc-close">×</button>
+          <div class="act-body">Chào mừng</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      document.querySelector("#game canvas").getContext("webgl2");
+      let autoOn = false;
+      let clicks = [];
+      document.querySelector(".hud-auto").addEventListener("click", (e) => {
+        autoOn = !autoOn;
+        e.currentTarget.textContent = autoOn ? "Auto bật" : "Auto tắt";
+      });
+      // Closing a window removes it, like the real client.
+      document.querySelector(".mc-close").addEventListener("click", (e) => {
+        e.currentTarget.closest(".mc-win").remove();
+      });
+      document.querySelector(".hud-red-btn").addEventListener("click", () => {
+        clicks.push("donate");
+        document.querySelector(".hud-chat-line").textContent = "[Hệ thống] Donate panel opened";
+      });
+      window.__fixtureClicks = () => clicks;
+    </script>
+  </body>
+</html>

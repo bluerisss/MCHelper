@@ -1,0 +1,14 @@
+{
+  "name": "@gamepilot/adapter-magic-campus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Magic Campus game adapter - Phase 1: discovery only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gamepilot/browser-runtime": "workspace:*",
+    "@gamepilot/core": "workspace:*"
+  }
+}

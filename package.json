@@ -1,0 +1,31 @@
+{
+  "name": "gamepilot",
+  "version": "0.2.0",
+  "private": true,
+  "description": "GamePilot - modular multi-game browser automation platform (Phase 1: discovery & browser runtime)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "tsc --build --clean",
+    "typecheck": "tsc --build --force",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "discover": "pnpm --filter @gamepilot/cli run discover",
+    "click": "pnpm --filter @gamepilot/cli run click",
+    "accounts": "pnpm --filter @gamepilot/cli run accounts",
+    "login": "pnpm --filter @gamepilot/cli run login",
+    "status": "pnpm --filter @gamepilot/cli run status",
+    "hud": "pnpm --filter @gamepilot/cli run hud",
+    "postinstall": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "playwright": "^1.49.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

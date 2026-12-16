@@ -1,0 +1,21 @@
+{
+  "$comment": "Copy to accounts.json (gitignored) and fill in. Only accounts you own and have authorised for automation.",
+  "accounts": [
+    {
+      "id": "main",
+      "label": "Main account",
+      "server": "S1",
+      "enabled": true,
+      "username": "your-username",
+      "password": "your-password"
+    },
+    {
+      "id": "alt1",
+      "label": "Alt 1",
+      "server": "S1",
+      "enabled": false,
+      "username": "another-username",
+      "password": "another-password"
+    }
+  ]
+}

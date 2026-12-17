@@ -102,6 +102,14 @@ body {
 
 main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 0; }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.section-head .section-heading { margin-bottom: 0; }
+
 .section-heading {
   margin: 0 0 12px;
   font-size: 13px;
@@ -188,12 +196,13 @@ main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 0; }
 
 .task {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.task-row { display: flex; align-items: center; gap: 10px; }
 .task[data-running="true"] { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
 
 .task-info { flex: 1; min-width: 0; }
@@ -224,7 +233,16 @@ main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 0; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn-ghost { background: transparent; }
 .btn-sm { font-size: 12px; padding: 5px 10px; }
+.btn-xs { font-size: 11px; padding: 3px 7px; }
 .btn-danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--border)); }
+.btn-accent {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* Push the destructive action away from the ones used constantly. */
+.card-actions [data-action="remove"] { margin-left: auto; }
 
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 
@@ -259,3 +277,64 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
   .accounts { grid-template-columns: 1fr; }
   .topbar { padding: 12px 16px; }
 }
+
+
+/* --- add-account dialog --- */
+.dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.dialog h2 { margin: 0 0 6px; font-size: 16px; }
+.dialog-note { margin: 0 0 16px; font-size: 12.5px; color: var(--text-muted); }
+
+.field { display: block; margin-bottom: 12px; }
+.field > span { display: block; margin-bottom: 4px; font-size: 12.5px; color: var(--text-muted); }
+.field em { font-style: normal; opacity: 0.75; }
+.field input {
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* `:user-invalid`, not `:invalid`: a required field that has simply not been
+   filled in yet must not be flagged red before the operator touches it. */
+.field input:user-invalid { border-color: var(--err); }
+
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+
+/* --- per-task choices (e.g. which dungeons to run) --- */
+.choices {
+  padding: 9px 10px;
+  background: var(--surface-2);
+  border-radius: 7px;
+}
+.choices-hint { margin: 0 0 7px; }
+
+.choice-list { display: flex; flex-direction: column; gap: 3px; max-height: 190px; overflow-y: auto; }
+
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12.5px;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.choice input { margin: 0; flex: none; }
+.choice-detail { color: var(--text-muted); font-size: 11.5px; margin-left: auto; white-space: nowrap; }
+.choice[data-available="false"] { opacity: 0.55; }
+.choice[data-available="false"] input { cursor: not-allowed; }
+
+.choices-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 9px; }

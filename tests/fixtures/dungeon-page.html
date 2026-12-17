@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Dungeons</title>
+    <style>
+      body { margin: 0; }
+      #game { position: fixed; inset: 0; }
+      #stage-frame { position: fixed; inset: 0; pointer-events: none; }
+      #stage { position: absolute; inset: 0; pointer-events: none; }
+      #stage > * { position: absolute; pointer-events: auto; }
+      .hud-minimap { right: 0; top: 0; width: 220px; height: 200px; }
+      .act-strip { left: 600px; top: 4px; width: 300px; height: 60px; }
+      .act-icon { display: inline-block; width: 62px; height: 60px; }
+      .mc-win { background: #123; }
+      .evl-win { left: 200px; top: 100px; width: 630px; height: 400px; }
+      .auto-task { left: 200px; top: 100px; width: 720px; height: 450px; }
+      .npc-win { left: 300px; top: 150px; width: 278px; height: 398px; }
+      .qp-win { left: 350px; top: 180px; width: 480px; height: 356px; }
+      .da-row { display: grid; grid-template-columns: 70fr 65fr 120fr 120fr; height: 20px; }
+      .at-card { display: inline-block; width: 222px; height: 97px; }
+      /* Mirrors the live game: the cost dialog is not a .mc-win. */
+      .confirm-dialog { position: fixed; left: 500px; top: 300px; width: 210px; height: 85px; background: #223; z-index: 99; }
+    </style>
+  </head>
+  <body>
+    <div id="game"><canvas width="1600" height="900" style="width:1600px;height:900px"></canvas></div>
+    <div id="stage-frame"><div id="stage">
+      <div class="hud-minimap">
+        <div class="skin"><div class="hud-strip-text">Điêu Linh Thôn 80,18</div></div>
+        <div class="skin skin-btn" title="Các sự kiện, phụ bản, BOSS kiến nghị (Phím tắt: Z)">Z</div>
+      </div>
+      <div class="hud-self"><div class="hud-name">Redduss</div><div class="hud-lv">70</div></div>
+      <div class="act-strip">
+        <div class="act-icon skin"><div class="activity-label">Tự động hoàn thành phụ bản</div></div>
+      </div>
+    </div></div>
+    <script>
+      document.querySelector("#game canvas").getContext("webgl2");
+
+      const DUNGEONS = [
+        { name: "Mê Huyễn Động", level: 50, card: true },
+        { name: "Ảo Ma Tháp", level: 60, card: false },   // on the board, no auto card
+        { name: "Kho Báu Đại Mạc", level: 60, card: true },
+        { name: "Lục Tiên Cảnh", level: 80, card: true },
+        { name: "Thế Giới Số", level: 90, card: true },
+        { name: "Thám Hiểm Di Tích", level: 95, card: true, boardRow: false },
+        { name: "Quỷ Hút Máu", level: 120, card: true },
+      ];
+      const CARDS = DUNGEONS.filter((d) => d.card);
+      const PER_PAGE = 4;
+      // Tickets per dungeon, as the game tracks them: a quest disappears from
+      // the NPC once three have been collected.
+      const TICKET_CAP = 3;
+      const state = {
+        running: new Set(),
+        finished: new Set(),
+        page: 1,
+        books: 16,
+        // Tickets currently held. "Thám Hiểm" is the NPC's shorter name for
+        // the card called "Thám Hiểm Di Tích".
+        tickets: { "Mê Huyễn Động": 0, "Kho Báu Đại Mạc": 0, "Thám Hiểm": 0 },
+        // Tickets collected today - the cap the NPC enforces.
+        collectedToday: { "Mê Huyễn Động": 0, "Kho Báu Đại Mạc": 0, "Thám Hiểm": 0 },
+        // Half-finished quests: taken ("Nhận" done) but not handed in.
+        taken: new Set(),
+      };
+      window.__fixture = { started: [], tickets: [], presses: [], collected: [], confirmed: 0, declined: 0,
+        refuseStart: new Set(),
+        get books() { return state.books; },
+        get ticketCounts() { return { ...state.collectedToday }; },
+        get held() { return { ...state.tickets }; },
+        finish(name) { state.running.delete(name); state.finished.add(name); rerender(); } };
+      let rerender = () => {};
+      const stage = document.getElementById("stage");
+
+      function win(cls, inner) {
+        const w = document.createElement("div");
+        w.className = "mc-win " + cls;
+        w.innerHTML = '<div class="mc-title"><div class="mc-title-text"></div></div>' +
+          '<button class="mc-close" type="button">×</button><div class="mc-body">' + inner + "</div>";
+        w.querySelector(".mc-close").addEventListener("click", () => w.remove());
+        stage.appendChild(w);
+        return w;
+      }
+
+      // --- event board ---
+      // Collected-today drives what the NPC still offers; held drives what can
+      // actually be started. They differ once a ticket has been spent.
+      window.__fixture.setTickets = (name, count) => {
+        state.collectedToday[name] = count;
+        state.tickets[name] = count;
+      };
+      window.__fixture.setHeld = (name, count) => { state.tickets[name] = count; };
+      document.querySelector('[title*="BOSS kiến nghị"]').addEventListener("click", () => {
+        if (document.querySelector(".evl-win")) return;
+        const w = win("act-win evl-win", '<div class="mc-tabs"></div><div class="evl-page evl-abs"></div>');
+        const tabs = w.querySelector(".mc-tabs");
+        for (const label of ["Sự kiện", "Phụ bản", "BOSS"]) {
+          const t = document.createElement("div");
+          t.className = "mc-tab evl-tab evl-abs";
+          t.textContent = label;
+          t.addEventListener("click", () => { if (label === "Phụ bản") renderBoard(w); });
+          tabs.appendChild(t);
+        }
+      });
+
+      function renderBoard(w) {
+        w.querySelector(".evl-page").innerHTML =
+          '<div class="da-canvas da-abs"><div class="da-grid">' +
+          '<div class="da-row da-head"><span>Tên</span><span>Cấp độ</span><span>Bản đồ</span><span>NPC nhận</span></div>' +
+          '<div class="da-rows mc-scroll">' +
+          // Mirrors the live board, which omits Thám Hiểm Di Tích entirely.
+          DUNGEONS.filter((d) => d.boardRow !== false).map((d) =>
+            `<div class="da-row"><span>${d.name}</span><span>${d.level}</span><span>Tiên Lạp Thành</span>` +
+            `<span><span class="gi-link on" data-d="${d.name}">[Sử Giả Mở Phụ Bản]</span></span></div>`).join("") +
+          "</div></div></div>";
+        for (const link of w.querySelectorAll(".gi-link")) {
+          link.addEventListener("click", () => {
+            document.querySelector(".hud-strip-text").textContent = "Tiên Lạp Thành 307,162";
+            setTimeout(openNpc, 150); // travel takes a beat, like the real walk
+          });
+        }
+      }
+
+      // --- NPC dialog ---
+      const openQuests = () =>
+        Object.keys(state.collectedToday).filter((n) => state.collectedToday[n] < TICKET_CAP);
+
+      function openNpc() {
+        if (document.querySelector(".npc-win")) return;
+        const w = win("npc-win npc-abs",
+          '<div class="npc-name qc-abs">Người Dò Hang</div>' +
+          '<div class="npc-quests mc-scroll qc-abs"></div>' +
+          '<button class="mc-btn npc-leave qc-abs" type="button">Rời khỏi</button>');
+        w.querySelector(".npc-leave").addEventListener("click", () => w.remove());
+        renderQuests(w);
+      }
+
+      function renderQuests(w) {
+        const list = w.querySelector(".npc-quests");
+        list.innerHTML = openQuests().map((n) => {
+          // "!" = can be taken, "?" = taken and waiting to be handed in.
+          const taken = state.taken.has(n);
+          const mark = taken ? "?" : "!";
+          const title = taken ? "Hoàn thành" : "Có thể nhận";
+          const cls = taken ? "npc-quest s104" : "npc-quest s102";
+          return `<button class="${cls}" type="button" title="${title}">` +
+            `<span class="npc-mark">${mark}</span>` +
+            `<span class="npc-qname">Mở Nhiệm Vụ ${n}</span></button>`;
+        }).join("");
+        for (const b of list.querySelectorAll(".npc-quest")) {
+          b.addEventListener("click", () => {
+            const name = b.querySelector(".npc-qname").textContent.replace("Mở Nhiệm Vụ ", "").trim();
+            // Clicking opens the detail window; it does NOT take the quest.
+            openQuestDetail(name);
+          });
+        }
+      }
+
+      // --- quest detail: two presses per ticket ---
+      function openQuestDetail(name) {
+        document.querySelector(".npc-win")?.remove();
+        if (document.querySelector(".qp-win")) return;
+        const label = state.taken.has(name) ? "Xong" : "Nhận";
+        const w = win("qp-win",
+          '<div class="qp-npc-name qc-abs">Người Dò Hang</div>' +
+          '<div class="qp-speech mc-scroll qc-abs">…</div>' +
+          `<div class="qp-bar qc-abs"><button class="mc-btn" type="button">${label}</button></div>`);
+        w.querySelector(".qp-bar button").addEventListener("click", () => {
+          window.__fixture.presses.push(`${label}:${name}`);
+          if (label === "Nhận") {
+            state.taken.add(name);
+          } else {
+            state.taken.delete(name);
+            state.tickets[name] = (state.tickets[name] ?? 0) + 1;
+            state.collectedToday[name] = (state.collectedToday[name] ?? 0) + 1;
+            window.__fixture.tickets.push(name);
+          }
+          w.remove();   // both presses close everything, as the real game does
+        });
+      }
+
+      // --- auto-complete panel ---
+      document.querySelector(".act-icon").addEventListener("click", () => {
+        if (document.querySelector(".auto-task")) return;
+        const w = win("act-win dl-win auto-task",
+          '<div class="at-canvas dl-abs"><div class="at-tile dl-abs"></div>' +
+          '<div class="mc-pager dl-abs at-pager"><button>◀</button><span></span><button>▶</button></div>' +
+          '<div class="dl-cap at-white ds-free dl-abs">0/0</div>' +
+          '<div class="dl-cap at-white ds-book dl-abs"></div></div>');
+        const [prev, next] = w.querySelectorAll(".mc-pager button");
+        prev.addEventListener("click", () => { if (state.page > 1) { state.page--; renderCards(w); } });
+        next.addEventListener("click", () => { if (state.page < pages()) { state.page++; renderCards(w); } });
+        state.page = 1;
+        // Cards render a tick late, like the real panel.
+        setTimeout(() => renderCards(w), 120);
+      });
+
+      const pages = () => Math.ceil(CARDS.length / PER_PAGE);
+
+      function renderCards(w) {
+        rerender = () => renderCards(w);
+        const slice = CARDS.slice((state.page - 1) * PER_PAGE, state.page * PER_PAGE);
+        w.querySelector(".at-tile").innerHTML = slice.map((d) => {
+          const run = state.running.has(d.name);
+          const done = state.finished.has(d.name);
+          const label = done ? "Nhận thưởng" : run ? "Dừng" : "Bắt đầu";
+          const text = done ? "Đã hoàn thành" : run ? "17:45" : "00:00";
+          return `<div class="at-card" title="6 trận · 18:00 · 200.000 bạc"><div class="dl-cap at-name dl-abs">${d.name}</div>` +
+            `<div class="at-state dl-abs">${text}</div>` +
+            `<button class="act-btn dl-btn dl-abs" type="button">${label}</button></div>`;
+        }).join("");
+        w.querySelector(".mc-pager span").textContent = `${state.page} / ${pages()}`;
+        w.querySelector(".ds-book").textContent = String(state.books);
+
+        for (const card of w.querySelectorAll(".at-card")) {
+          card.querySelector(".act-btn").addEventListener("click", () => {
+            const name = card.querySelector(".at-name").textContent;
+            if (state.finished.has(name)) {           // "Nhận thưởng"
+              state.finished.delete(name);
+              window.__fixture.collected.push(name);
+              renderCards(w);
+              return;
+            }
+            if (state.running.has(name)) return;      // "Dừng" - not used here
+            window.__fixture.started.push(name);
+            askCost(name, w);
+          });
+        }
+      }
+
+      function askCost(name, w) {
+        if (document.querySelector(".confirm-dialog")) return;
+        const d = document.createElement("div");
+        d.className = "amount-dialog confirm-dialog";
+        d.innerHTML = '<div class="amount-total confirm-text">Xác nhận mất 200.000 bạc?</div>' +
+          '<div class="amount-row"><button class="amount-btn">Có</button><button class="amount-btn">Không</button></div>';
+        document.body.appendChild(d);
+        const [yes, no] = d.querySelectorAll(".amount-btn");
+        yes.addEventListener("click", () => {
+          window.__fixture.confirmed++;
+          d.remove();
+          // A run needs a ticket. Without one the start is ignored outright -
+          // no timer, and nothing spent. Dungeons otherwise run concurrently.
+          const npcName = Object.keys(state.tickets).find(
+            (k) => name.toLowerCase().startsWith(k.toLowerCase()) || k.toLowerCase().startsWith(name.toLowerCase()),
+          );
+          const hasTicket = npcName !== undefined && state.tickets[npcName] > 0;
+          if (hasTicket && !window.__fixture.refuseStart.has(name)) {
+            state.tickets[npcName] -= 1;
+            state.books--;
+            state.running.add(name);
+          }
+          setTimeout(() => renderCards(w), 100);
+        });
+        no.addEventListener("click", () => { window.__fixture.declined++; d.remove(); });
+      }
+    </script>
+  </body>
+</html>

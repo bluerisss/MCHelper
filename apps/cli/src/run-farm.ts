@@ -117,6 +117,7 @@ export const runFarm = async (
         session: entry.session,
         logger,
         dryRun: options.dryRun,
+        options: {},
       }));
 
     if (contexts.length === 0) {

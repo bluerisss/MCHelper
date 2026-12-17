@@ -1,21 +1,20 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { FileAccountStore } from "@gamepilot/accounts";
+import { loadAccounts, type FileAccountStore } from "@gamepilot/accounts";
 import { Orchestrator } from "@gamepilot/control";
+import { FileTaskOptionsStore, FileTaskStateStore } from "@gamepilot/scheduler";
 import { startControlServer, type RunningServer } from "../../apps/server/src/server";
 import type { AutomationTask, BrowserRuntimeOptions, GameStatusSummary, TaskProbe, TaskResult } from "@gamepilot/core";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "apps", "server", "public");
 const silentLogger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
-const store = new FileAccountStore(
-  [{ id: "demo", username: "u", password: "p", label: "Demo", server: "S1" }],
-  "fake-game",
-);
+/** Backed by a temp file so registry edits can be exercised end to end. */
+let store: FileAccountStore;
 
 const task: AutomationTask = {
   id: "demo-task",
@@ -74,13 +73,21 @@ let stateDir: string;
 
 beforeAll(async () => {
   stateDir = await mkdtemp(join(tmpdir(), "gamepilot-srv-"));
+  const registryPath = join(stateDir, "accounts.json");
+  await writeFile(
+    registryPath,
+    JSON.stringify({ accounts: [{ id: "demo", username: "u", password: "p", label: "Demo", server: "S1" }] }),
+    "utf8",
+  );
+  store = loadAccounts({ gameId: "fake-game", path: registryPath });
   orchestrator = new Orchestrator({
     gameId: "fake-game",
     store,
     adapter,
     tasks: [task],
     runtimeOptions,
-    taskStatePath: join(stateDir, "tasks.json"),
+    taskState: new FileTaskStateStore(join(stateDir, "tasks.json")),
+    taskOptions: new FileTaskOptionsStore(join(stateDir, "opts.json")),
     logger: silentLogger,
   });
   await orchestrator.init();
@@ -181,6 +188,87 @@ describe("account actions", () => {
     const response = await post("/api/accounts/demo/logout");
     expect(response.status).toBe(200);
     expect(((await response.json()) as { account: { status: string } }).account.status).toBe("offline");
+  });
+});
+
+describe("registry edits", () => {
+  const remove = (id: string): Promise<Response> =>
+    fetch(`${server.url}/api/accounts/${id}`, { method: "DELETE" });
+
+  it("reports the registry as writable", async () => {
+    const body = (await (await get("/api/state")).json()) as { state: { registryWritable: boolean } };
+    expect(body.state.registryWritable).toBe(true);
+  });
+
+  it("adds an account and returns it", async () => {
+    const response = await post("/api/accounts", {
+      id: "added",
+      username: "u2",
+      password: "p2",
+      label: "Added",
+      server: "S2",
+    });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { account: { accountId: string; label: string } };
+    expect(body.account).toMatchObject({ accountId: "added", label: "Added", server: "S2", status: "offline" });
+  });
+
+  it("shows the new account in state, with its tasks wired up", async () => {
+    const body = (await (await get("/api/state")).json()) as {
+      state: { accounts: { accountId: string; tasks: unknown[] }[] };
+    };
+    const added = body.state.accounts.find((account) => account.accountId === "added");
+    expect(added?.tasks).toHaveLength(1);
+  });
+
+  it("never echoes the password back", async () => {
+    const text = await (await get("/api/state")).text();
+    expect(text).not.toContain("p2");
+  });
+
+  it.each([
+    ["duplicate id", { id: "added", username: "u", password: "p" }],
+    ["unsafe id", { id: "../escape", username: "u", password: "p" }],
+    ["missing password", { id: "nopass", username: "u", password: "" }],
+    ["missing username", { id: "nouser", username: "", password: "p" }],
+  ])("rejects %s with a client error", async (_case, payload) => {
+    const response = await post("/api/accounts", payload);
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error.length).toBeGreaterThan(0);
+  });
+
+  it("removes an account", async () => {
+    expect((await remove("added")).status).toBe(200);
+    const body = (await (await get("/api/state")).json()) as { state: { accounts: { accountId: string }[] } };
+    expect(body.state.accounts.map((account) => account.accountId)).toEqual(["demo"]);
+  });
+
+  it("rejects removing an unknown account", async () => {
+    const response = await remove("ghost");
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toContain("Unknown account");
+  });
+});
+
+describe("reveal and hide", () => {
+  it("refuses to reveal an account that is not signed in", async () => {
+    const response = await post("/api/accounts/demo/reveal");
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toContain("not signed in");
+  });
+
+  it("hiding a background session is a no-op, not an error", async () => {
+    const response = await post("/api/accounts/demo/hide");
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { account: { visible: boolean } }).account.visible).toBe(false);
+  });
+
+  it("reports accounts as background by default", async () => {
+    const body = (await (await get("/api/state")).json()) as {
+      state: { canReveal: boolean; accounts: { visible: boolean }[] };
+    };
+    expect(body.state.canReveal).toBe(true);
+    expect(body.state.accounts.every((account) => !account.visible)).toBe(true);
   });
 });
 

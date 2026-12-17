@@ -11,6 +11,12 @@ const els = {
   log: document.getElementById("log"),
   autoscroll: document.getElementById("autoscroll"),
   clearLog: document.getElementById("clear-log"),
+  addAccount: document.getElementById("add-account"),
+  addDialog: document.getElementById("add-dialog"),
+  addForm: document.getElementById("add-form"),
+  addCancel: document.getElementById("add-cancel"),
+  addSubmit: document.getElementById("add-submit"),
+  addError: document.getElementById("add-error"),
 };
 
 const accountTemplate = document.getElementById("account-template");
@@ -35,16 +41,18 @@ const OUTCOME_LABEL = {
   failed: "thất bại",
 };
 
-const post = async (path, body) => {
+const request = async (method, path, body) => {
   const response = await fetch(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body ?? {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? `Yêu cầu thất bại (${response.status})`);
   return data;
 };
+
+const post = (path, body) => request("POST", path, body ?? {});
 
 const withPending = async (key, button, label, run) => {
   if (pending.has(key)) return;
@@ -84,10 +92,20 @@ const formatTime = (iso) => {
     : date.toLocaleTimeString("vi-VN", { hour12: false });
 };
 
+let canReveal = true;
+let registryWritable = false;
+
 function renderState(state) {
+  canReveal = state.canReveal;
+  registryWritable = state.registryWritable;
+  els.addAccount.hidden = !state.registryWritable;
   els.gameId.textContent = state.gameId;
-  els.browserMode.textContent = state.headless ? "trình duyệt ẩn" : "trình duyệt hiện";
+
   const online = state.accounts.filter((account) => account.status === "online").length;
+  const shown = state.accounts.filter((account) => account.visible).length;
+  els.browserMode.textContent = state.canReveal
+    ? `${shown} cửa sổ đang mở`
+    : "không có màn hình";
   els.onlineCount.textContent = `${online} đang chạy`;
 
   els.accountsEmpty.hidden = state.accounts.length > 0;
@@ -128,6 +146,25 @@ function wireCard(card, accountId) {
       post(`/api/accounts/${accountId}/refresh`),
     ),
   );
+  card.querySelector('[data-action="reveal"]').addEventListener("click", (event) =>
+    withPending(`${accountId}:reveal`, event.currentTarget, "Đang mở…", () =>
+      post(`/api/accounts/${accountId}/reveal`),
+    ),
+  );
+  card.querySelector('[data-action="hide"]').addEventListener("click", (event) =>
+    withPending(`${accountId}:hide`, event.currentTarget, "Đang ẩn…", () =>
+      post(`/api/accounts/${accountId}/hide`),
+    ),
+  );
+  card.querySelector('[data-action="remove"]').addEventListener("click", (event) => {
+    const label = cards.get(accountId)?.querySelector("[data-label]")?.textContent ?? accountId;
+    if (!confirm(`Xoá "${label}" khỏi registry?\n\nTài khoản trong game không bị ảnh hưởng, chỉ xoá khỏi accounts.json.`)) {
+      return;
+    }
+    return withPending(`${accountId}:remove`, event.currentTarget, "…", () =>
+      request("DELETE", `/api/accounts/${accountId}`),
+    );
+  });
 }
 
 function renderCard(card, account) {
@@ -160,12 +197,33 @@ function renderCard(card, account) {
   const loginBtn = card.querySelector('[data-action="login"]');
   const logoutBtn = card.querySelector('[data-action="logout"]');
   const refreshBtn = card.querySelector('[data-action="refresh"]');
+  const revealBtn = card.querySelector('[data-action="reveal"]');
+  const hideBtn = card.querySelector('[data-action="hide"]');
+  const removeBtn = card.querySelector('[data-action="remove"]');
 
   loginBtn.hidden = online;
   loginBtn.disabled = busy || !account.enabled;
   loginBtn.textContent = account.status === "error" ? "Thử lại" : "Đăng nhập";
   logoutBtn.hidden = !online;
+  logoutBtn.disabled = account.moving;
   refreshBtn.hidden = !online;
+  refreshBtn.disabled = account.moving;
+
+  // One button, two jobs: open a window for a background session, or raise
+  // the window it already has.
+  revealBtn.hidden = !online || !canReveal;
+  revealBtn.disabled = account.moving;
+  // One name for one button: it opens a window or raises the existing one,
+  // and the operator does not need to care which.
+  revealBtn.textContent = account.moving ? "Đang mở…" : "Hiện phiên";
+  revealBtn.title = account.visible
+    ? "Đưa cửa sổ của phiên này lên trước"
+    : "Mở cửa sổ game cho phiên đang chạy ngầm";
+  hideBtn.hidden = !online || !account.visible || !canReveal;
+  hideBtn.disabled = account.moving;
+  // Hidden rather than disabled while a session is open: a greyed-out button
+  // would just take a row to itself in the action bar.
+  removeBtn.hidden = !registryWritable || online || busy;
 
   if (!account.enabled) {
     card.querySelector("[data-status]").textContent = "đã tắt";
@@ -181,7 +239,8 @@ function renderFacts(list, account) {
   }
 
   const rows = [];
-  if (!game.inWorld) rows.push(["Trạng thái", "chưa vào thế giới — bạn thao tác trong cửa sổ game"]);
+  rows.push(["Phiên", account.visible ? "đang mở cửa sổ" : "chạy ngầm"]);
+  if (!game.inWorld) rows.push(["Trạng thái", "chưa vào thế giới — bấm Hiện phiên để thao tác"]);
   if (game.location) rows.push(["Bản đồ", game.location]);
   for (const [key, value] of Object.entries(game.extra ?? {})) rows.push([key, value]);
   if (game.openWindows?.length) rows.push(["Cửa sổ đang mở", game.openWindows.join(", ")]);
@@ -217,6 +276,7 @@ function renderTasks(container, account) {
           post(`/api/accounts/${account.accountId}/tasks/${task.taskId}/${action}`),
         );
       });
+      wireChoices(row, account.accountId, task.taskId);
     }
     existing.delete(task.taskId);
     renderTask(row, task, account);
@@ -244,8 +304,16 @@ function renderTask(row, task, account) {
   } else {
     meta.push("chưa chạy hôm nay");
   }
+  if (task.configurable) {
+    meta.push(task.selectedCount === 0 ? "chưa chọn mục nào" : `${task.selectedCount} mục đã chọn`);
+  }
   if (task.lastDetail && task.lastOutcome !== "skipped") meta.push(task.lastDetail);
   row.querySelector("[data-meta]").textContent = meta.join(" — ");
+
+  // The gear only makes sense for a task that has choices, and only while the
+  // account is online - the list is read from its live session.
+  const gear = row.querySelector('[data-action="toggle-choices"]');
+  gear.hidden = !task.configurable || !online(account);
 
   const button = row.querySelector('[data-action="toggle-task"]');
   button.textContent = task.stopping ? "Đang dừng…" : task.running ? "Dừng" : "Chạy";
@@ -254,6 +322,97 @@ function renderTask(row, task, account) {
     task.stopping ||
     !online(account) ||
     (!task.running && task.runsToday >= task.dailyLimit);
+}
+
+// --- per-task choices -------------------------------------------------------
+// Choices are read from the live game on demand rather than kept in state:
+// the list depends on the character, and it only matters while the panel is
+// open. `pendingSelection` holds unsaved ticks so a state refresh cannot wipe
+// what the operator is in the middle of choosing.
+const pendingSelection = new Map();
+
+function wireChoices(row, accountId, taskId) {
+  const key = `${accountId}:${taskId}`;
+  const panel = row.querySelector("[data-choices]");
+  const list = row.querySelector("[data-choice-list]");
+  const hint = row.querySelector("[data-choices-hint]");
+
+  row.querySelector('[data-action="toggle-choices"]').addEventListener("click", async (event) => {
+    if (!panel.hidden) {
+      panel.hidden = true;
+      pendingSelection.delete(key);
+      return;
+    }
+    panel.hidden = false;
+    list.replaceChildren();
+    hint.hidden = false;
+    hint.textContent = "Đang đọc từ game…";
+
+    await withPending(`${key}:choices`, event.currentTarget, "…", async () => {
+      const data = await post(`/api/accounts/${accountId}/tasks/${taskId}/choices`);
+      const selected = new Set(Array.isArray(data.selected?.dungeons) ? data.selected.dungeons : []);
+      pendingSelection.set(key, selected);
+
+      if (data.choices.length === 0) {
+        hint.textContent = "Game không trả về mục nào.";
+        return;
+      }
+      hint.hidden = true;
+      list.replaceChildren(...data.choices.map((choice) => renderChoice(choice, selected, key)));
+    });
+  });
+
+  row.querySelector('[data-action="choices-all"]').addEventListener("click", () => {
+    for (const input of list.querySelectorAll("input:not(:disabled)")) {
+      input.checked = true;
+      input.dispatchEvent(new Event("change"));
+    }
+  });
+  row.querySelector('[data-action="choices-none"]').addEventListener("click", () => {
+    for (const input of list.querySelectorAll("input")) {
+      input.checked = false;
+      input.dispatchEvent(new Event("change"));
+    }
+  });
+  row.querySelector('[data-action="choices-save"]').addEventListener("click", (event) =>
+    withPending(`${key}:save`, event.currentTarget, "Đang lưu…", async () => {
+      await post(`/api/accounts/${accountId}/tasks/${taskId}/options`, {
+        dungeons: [...(pendingSelection.get(key) ?? [])],
+      });
+      panel.hidden = true;
+      pendingSelection.delete(key);
+    }),
+  );
+}
+
+function renderChoice(choice, selected, key) {
+  const label = document.createElement("label");
+  label.className = "choice";
+  label.dataset.available = String(choice.available);
+
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = selected.has(choice.value);
+  input.disabled = !choice.available;
+  input.addEventListener("change", () => {
+    const set = pendingSelection.get(key) ?? new Set();
+    if (input.checked) set.add(choice.value);
+    else set.delete(choice.value);
+    pendingSelection.set(key, set);
+  });
+
+  const name = document.createElement("span");
+  name.textContent = choice.label;
+
+  label.append(input, name);
+  if (choice.detail) {
+    const detail = document.createElement("span");
+    detail.className = "choice-detail";
+    detail.textContent = choice.detail;
+    label.append(detail);
+  }
+  if (!choice.available) label.title = "Nhân vật chưa đủ điều kiện";
+  return label;
 }
 
 function appendLog(entry) {
@@ -282,6 +441,40 @@ function appendLog(entry) {
 }
 
 els.clearLog.addEventListener("click", () => els.log.replaceChildren());
+
+// --- add account ---
+els.addAccount.addEventListener("click", () => {
+  els.addForm.reset();
+  els.addError.hidden = true;
+  els.addDialog.showModal();
+  els.addForm.elements.id.focus();
+});
+els.addCancel.addEventListener("click", () => els.addDialog.close());
+
+els.addForm.addEventListener("submit", (event) => {
+  // method="dialog" would close before the request resolves, so the submit is
+  // handled here and the dialog is closed only on success.
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(els.addForm));
+  els.addError.hidden = true;
+
+  void withPending("registry:add", els.addSubmit, "Đang thêm…", async () => {
+    try {
+      await post("/api/accounts", {
+        id: String(data.id ?? "").trim(),
+        username: String(data.username ?? ""),
+        password: String(data.password ?? ""),
+        label: String(data.label ?? "").trim(),
+        server: String(data.server ?? "").trim(),
+      });
+      els.addDialog.close();
+      els.addForm.reset();
+    } catch (error) {
+      els.addError.textContent = error instanceof Error ? error.message : String(error);
+      els.addError.hidden = false;
+    }
+  });
+});
 
 // Re-render once a second so countdowns stay honest without server chatter.
 let latestState = null;

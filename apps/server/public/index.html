@@ -25,7 +25,10 @@
 
     <main>
       <section aria-labelledby="accounts-heading">
-        <h2 id="accounts-heading" class="section-heading">Tài khoản</h2>
+        <div class="section-head">
+          <h2 id="accounts-heading" class="section-heading">Tài khoản</h2>
+          <button type="button" class="btn btn-sm" id="add-account">+ Thêm tài khoản</button>
+        </div>
         <div class="accounts" id="accounts"></div>
         <p class="empty" id="accounts-empty" hidden>
           Chưa có tài khoản nào. Sao chép <code>accounts.example.json</code> thành
@@ -67,21 +70,82 @@
 
         <footer class="card-actions">
           <button type="button" class="btn btn-primary" data-action="login">Đăng nhập</button>
+          <button type="button" class="btn btn-accent" data-action="reveal" hidden
+                  title="Mở cửa sổ game cho phiên này, hoặc đưa lên trước nếu đã mở">
+            Hiện phiên
+          </button>
+          <button type="button" class="btn btn-ghost" data-action="hide" hidden
+                  title="Đóng cửa sổ, phiên tiếp tục chạy ngầm">
+            Ẩn phiên
+          </button>
           <button type="button" class="btn" data-action="logout" hidden>Đóng phiên</button>
           <button type="button" class="btn btn-ghost" data-action="refresh" hidden>Làm mới</button>
+          <button type="button" class="btn btn-ghost btn-danger btn-sm" data-action="remove" title="Xoá khỏi registry">
+            Xoá
+          </button>
         </footer>
       </article>
     </template>
 
+    <dialog id="add-dialog" class="dialog">
+      <form method="dialog" id="add-form">
+        <h2>Thêm tài khoản</h2>
+        <p class="dialog-note">
+          Lưu vào <code>accounts.json</code> trên máy bạn (quyền 600). Chỉ thêm tài khoản bạn sở hữu.
+        </p>
+
+        <label class="field">
+          <span>Mã tài khoản <em>(dùng làm tên file phiên)</em></span>
+          <input name="id" required pattern="[A-Za-z0-9._\-]+" placeholder="vd: namdongngac1" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Tên đăng nhập</span>
+          <input name="username" required autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Mật khẩu</span>
+          <input name="password" type="password" required autocomplete="new-password" />
+        </label>
+        <label class="field">
+          <span>Nhãn hiển thị <em>(không bắt buộc)</em></span>
+          <input name="label" autocomplete="off" placeholder="vd: Acc phụ 1" />
+        </label>
+        <label class="field">
+          <span>Máy chủ <em>(không bắt buộc)</em></span>
+          <input name="server" autocomplete="off" placeholder="vd: S1" />
+        </label>
+
+        <p class="error" id="add-error" hidden></p>
+
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-ghost" id="add-cancel">Huỷ</button>
+          <button type="submit" class="btn btn-primary" id="add-submit">Thêm</button>
+        </div>
+      </form>
+    </dialog>
+
     <template id="task-template">
       <div class="task" data-task>
-        <div class="task-info">
-          <span class="task-name" data-name></span>
-          <span class="task-meta muted" data-meta></span>
+        <div class="task-row">
+          <div class="task-info">
+            <span class="task-name" data-name></span>
+            <span class="task-meta muted" data-meta></span>
+          </div>
+          <div class="task-right">
+            <button type="button" class="btn btn-ghost btn-xs" data-action="toggle-choices" hidden
+                    title="Chọn mục cho task này">⚙</button>
+            <span class="quota" data-quota></span>
+            <button type="button" class="btn btn-sm" data-action="toggle-task">Chạy</button>
+          </div>
         </div>
-        <div class="task-right">
-          <span class="quota" data-quota></span>
-          <button type="button" class="btn btn-sm" data-action="toggle-task">Chạy</button>
+        <div class="choices" data-choices hidden>
+          <p class="choices-hint muted" data-choices-hint>Đang đọc từ game…</p>
+          <div class="choice-list" data-choice-list></div>
+          <div class="choices-actions">
+            <button type="button" class="btn btn-xs btn-ghost" data-action="choices-all">Chọn tất cả</button>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="choices-none">Bỏ chọn</button>
+            <button type="button" class="btn btn-xs btn-primary" data-action="choices-save">Lưu</button>
+          </div>
         </div>
       </div>
     </template>

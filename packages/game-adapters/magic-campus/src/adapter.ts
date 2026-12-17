@@ -13,6 +13,8 @@ import type {
   GameStatusProvider,
   GameStatusSummary,
   Size,
+  TaskChoice,
+  TaskChoiceProvider,
   UiElementInfo,
   Credentials,
   GameAdapter,
@@ -24,6 +26,7 @@ import type {
 import { MAGIC_CAMPUS_MARKERS, MAGIC_CAMPUS_SELECTORS } from "./selectors";
 import { MAGIC_CAMPUS_HUD, type HudSnapshot } from "./hud";
 import { readHud } from "./hud-reader";
+import { readDungeonCatalogue } from "./dungeon";
 
 export interface MagicCampusOptions {
   /** Portal entry URL, from configuration. */
@@ -74,7 +77,7 @@ export interface LoginResult {
  * gameplay automation, and nothing that touches access controls.
  */
 export class MagicCampusAdapter
-  implements GameAdapter, GameAuthenticator, GameStatusProvider, GameSessionPreparer
+  implements GameAdapter, GameAuthenticator, GameStatusProvider, GameSessionPreparer, TaskChoiceProvider
 {
   public readonly metadata: GameMetadata;
 
@@ -396,6 +399,40 @@ export class MagicCampusAdapter
    */
   public async ensureReady(session: BrowserSession): Promise<boolean> {
     return await this.ensureWorld(session);
+  }
+
+  /**
+   * `TaskChoiceProvider`: what the operator can tick for a task.
+   *
+   * Read from the live game rather than hardcoded, because the dungeon list
+   * depends on the character - a level 1 and a level 70 account see different
+   * rows.
+   */
+  public async listTaskChoices(session: BrowserSession, taskId: string): Promise<readonly TaskChoice[]> {
+    if (taskId !== "daily-dungeon") return [];
+    if (!(await this.ensureWorld(session))) return [];
+    await this.dismissModals(session);
+
+    const level = (await readHud(session)).character?.level ?? null;
+    const catalogue = await readDungeonCatalogue(session);
+
+    return catalogue.map((dungeon) => {
+      const tooLow =
+        level !== null && dungeon.requiredLevel !== null && level < dungeon.requiredLevel;
+      const parts: string[] = [];
+      if (dungeon.requiredLevel !== null) parts.push(`Cấp ${String(dungeon.requiredLevel)}`);
+      if (dungeon.map !== null) parts.push(dungeon.map);
+      if (!dungeon.hasAutoCard) parts.push("không auto được");
+      else if (!dungeon.onQuestBoard) parts.push("chỉ có ở bảng auto");
+
+      return {
+        value: dungeon.name,
+        label: dungeon.name,
+        detail: parts.join(" · ") || null,
+        // A dungeon with no auto card cannot be run by this task at all.
+        available: dungeon.hasAutoCard && !tooLow,
+      };
+    });
   }
 
   public async readHud(session: BrowserSession): Promise<HudSnapshot> {

@@ -39,6 +39,7 @@ const state = (overrides: Partial<TaskState> = {}): TaskState => ({
   lastRunAt: null,
   lastPerformedAt: null,
   lastOutcome: null,
+  counters: {},
   ...overrides,
 });
 
@@ -136,6 +137,38 @@ describe("FileTaskStateStore", () => {
   it("records the last outcome even when it did not count", async () => {
     await store.record("a", "t", "skipped");
     expect(store.get("a", "t")).toMatchObject({ runsToday: 0, lastOutcome: "skipped" });
+  });
+
+  it("keeps named sub-counters, for tasks whose limit is per item", async () => {
+    await store.bump("a", "t", "dungeon:Mê Huyễn Động");
+    await store.bump("a", "t", "dungeon:Mê Huyễn Động");
+    await store.bump("a", "t", "dungeon:Lục Tiên Cảnh");
+
+    const state = store.get("a", "t");
+    expect(state.counters["dungeon:Mê Huyễn Động"]).toBe(2);
+    expect(state.counters["dungeon:Lục Tiên Cảnh"]).toBe(1);
+    // Sub-counters are independent of the task's own run count.
+    expect(state.runsToday).toBe(0);
+  });
+
+  it("persists sub-counters and resets them with the day", async () => {
+    const path = join(dir, "counters.json");
+    const first = new FileTaskStateStore(path);
+    await first.load();
+    await first.bump("a", "t", "x", 3);
+
+    const second = new FileTaskStateStore(path);
+    await second.load();
+    expect(second.get("a", "t").counters["x"]).toBe(3);
+
+    const raw = JSON.parse(await readFile(path, "utf8")) as { entries: Record<string, TaskState> };
+    raw.entries["a::t"] = { ...raw.entries["a::t"]!, day: "2000-01-01" };
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path, JSON.stringify(raw), "utf8");
+
+    const third = new FileTaskStateStore(path);
+    await third.load();
+    expect(third.get("a", "t").counters).toEqual({});
   });
 
   it("only advances the pacing clock for a performed run", async () => {
@@ -241,6 +274,7 @@ const makeContext = (id = "a", dryRun = false): TaskContext => ({
   session: {} as BrowserSession,
   logger: silentLogger,
   dryRun,
+  options: {},
 });
 
 describe("runTaskOnce", () => {

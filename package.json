@@ -12,6 +12,8 @@
     "clean": "tsc --build --clean",
     "typecheck": "tsc --build --force",
     "test": "vitest run",
+    "test:all": "GAMEPILOT_TEST_SLOW=1 vitest run",
+    "test:slow": "GAMEPILOT_TEST_SLOW=1 vitest run tests/integration/*.slow.test.ts",
     "test:watch": "vitest",
     "discover": "pnpm --filter @gamepilot/cli run discover",
     "click": "pnpm --filter @gamepilot/cli run click",

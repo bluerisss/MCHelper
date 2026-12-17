@@ -6,6 +6,10 @@ export interface TaskView {
   readonly taskId: string;
   readonly displayName: string;
   readonly running: boolean;
+  /** True when this task takes per-account settings the operator can edit. */
+  readonly configurable: boolean;
+  /** How many choices are currently ticked, for an at-a-glance summary. */
+  readonly selectedCount: number;
   /** A stop was requested but the loop has not finished its pass yet. */
   readonly stopping: boolean;
   readonly runsToday: number;
@@ -28,13 +32,20 @@ export interface AccountView {
   readonly onlineSince: string | null;
   /** True when the session was resumed from saved cookies. */
   readonly resumedSession: boolean;
+  /** True when this account's session has a real window on screen. */
+  readonly visible: boolean;
+  /** True while the session is being moved between the two browsers. */
+  readonly moving: boolean;
   readonly game: GameStatusSummary | null;
   readonly tasks: readonly TaskView[];
 }
 
 export interface ControlState {
   readonly gameId: string;
-  readonly headless: boolean;
+  /** False when the panel may never open a window (a display-less host). */
+  readonly canReveal: boolean;
+  /** False when the registry came from `.env` and cannot be edited here. */
+  readonly registryWritable: boolean;
   readonly updatedAt: string;
   readonly accounts: readonly AccountView[];
 }

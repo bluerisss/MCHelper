@@ -15,3 +15,36 @@ export {
 export type { ArenaOpponent, ArenaPanelState, OpponentStrategy } from "./pet-arena";
 export { PetArenaTask } from "./pet-arena-task";
 export type { PetArenaTaskOptions } from "./pet-arena-task";
+export {
+  DUNGEON_SELECTORS,
+  closeAutoDungeonPanel,
+  collectFinished,
+  CONFIRM_YES,
+  TICKETS_PER_DUNGEON,
+  closeDungeonBoard,
+  declineCost,
+  leaveNpc,
+  npcOffersQuest,
+  readDungeonCatalogue,
+  sameDungeon,
+  stepNpcQuest,
+  openAutoDungeonPanel,
+  openDungeonBoard,
+  readAutoDungeonPanel,
+  readDungeonTable,
+  readNpcQuests,
+  startAutoDungeon,
+  travelToDungeonNpc,
+} from "./dungeon";
+export type {
+  AutoDungeonCard,
+  CardState,
+  AutoDungeonPanel,
+  DungeonEntry,
+  DungeonInfo,
+  NpcQuest,
+  NpcQuestState,
+  StartOutcome,
+} from "./dungeon";
+export { DailyDungeonTask, RUNS_PER_DUNGEON_PER_DAY, readSelection } from "./dungeon-task";
+export type { DailyDungeonTaskOptions, DungeonSelection } from "./dungeon-task";

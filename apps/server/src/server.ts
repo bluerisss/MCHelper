@@ -68,8 +68,37 @@ export const startControlServer = async (options: ControlServerOptions): Promise
       return;
     }
 
+    // --- registry ---
+    if (path === "/api/accounts" && method === "POST") {
+      try {
+        const body = (await readJsonBody(request)) as Record<string, unknown>;
+        const account = await orchestrator.addAccount({
+          id: String(body["id"] ?? "").trim(),
+          username: String(body["username"] ?? ""),
+          password: String(body["password"] ?? ""),
+          ...(typeof body["label"] === "string" ? { label: body["label"] } : {}),
+          ...(typeof body["server"] === "string" ? { server: body["server"] } : {}),
+          ...(typeof body["enabled"] === "boolean" ? { enabled: body["enabled"] } : {}),
+        });
+        sendJson(response, 201, { account });
+      } catch (error) {
+        sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
+
     // --- account actions ---
     const match = ACCOUNT_ROUTE.exec(path);
+    if (match !== null && method === "DELETE" && (match[2] ?? "") === "") {
+      try {
+        await orchestrator.removeAccount(match[1] ?? "");
+        sendJson(response, 200, { removed: match[1] });
+      } catch (error) {
+        const status = error instanceof ControlError ? 400 : 500;
+        sendJson(response, status, { error: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
     if (match !== null && method === "POST") {
       const accountId = match[1] ?? "";
       const action = match[2] ?? "";
@@ -84,7 +113,32 @@ export const startControlServer = async (options: ControlServerOptions): Promise
           case "refresh":
             sendJson(response, 200, { account: await orchestrator.refresh(accountId) });
             return;
+          case "reveal":
+            sendJson(response, 200, { account: await orchestrator.reveal(accountId) });
+            return;
+          case "hide":
+            sendJson(response, 200, { account: await orchestrator.hide(accountId) });
+            return;
           default: {
+            const optionsMatch = /^tasks\/([A-Za-z0-9._-]+)\/options$/.exec(action);
+            if (optionsMatch !== null) {
+              const body = (await readJsonBody(request)) as Record<string, unknown>;
+              sendJson(response, 200, {
+                account: await orchestrator.setTaskOptions(accountId, optionsMatch[1] ?? "", body),
+              });
+              return;
+            }
+
+            const choicesMatch = /^tasks\/([A-Za-z0-9._-]+)\/choices$/.exec(action);
+            if (choicesMatch !== null) {
+              const taskId = choicesMatch[1] ?? "";
+              sendJson(response, 200, {
+                choices: await orchestrator.taskChoices(accountId, taskId),
+                selected: orchestrator.taskOptions(accountId, taskId),
+              });
+              return;
+            }
+
             const taskMatch = /^tasks\/([A-Za-z0-9._-]+)\/(start|stop)$/.exec(action);
             if (taskMatch === null) break;
             const taskId = taskMatch[1] ?? "";

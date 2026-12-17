@@ -1,9 +1,10 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlError, Orchestrator } from "@gamepilot/control";
-import { FileAccountStore } from "@gamepilot/accounts";
+import { FileTaskOptionsStore, FileTaskStateStore } from "@gamepilot/scheduler";
+import { FileAccountStore, loadAccounts } from "@gamepilot/accounts";
 import type {
   AutomationTask,
   BrowserRuntimeOptions,
@@ -141,7 +142,8 @@ const makeOrchestrator = (
     adapter: makeAdapter(behaviour) as never,
     tasks: [task],
     runtimeOptions,
-    taskStatePath: join(stateDir, `${String(Math.random())}.json`),
+    taskState: new FileTaskStateStore(join(stateDir, `${String(Math.random())}.json`)),
+    taskOptions: new FileTaskOptionsStore(join(stateDir, `opts-${String(Math.random())}.json`)),
     logger: silentLogger,
   });
 
@@ -233,6 +235,125 @@ describe("events", () => {
 
     await orchestrator.logout("a");
     expect(seen.length).toBeGreaterThan(0);
+  });
+});
+
+describe("registry edits", () => {
+  const withFileStore = async (): Promise<{ orchestrator: Orchestrator; path: string }> => {
+    const path = join(stateDir, `registry-${String(Math.random())}.json`);
+    await writeFile(path, JSON.stringify({ accounts: [{ id: "a", username: "ua", password: "pa" }] }), "utf8");
+    const fileStore = loadAccounts({ gameId: "fake-game", path });
+    const orchestrator = new Orchestrator({
+      gameId: "fake-game",
+      store: fileStore,
+      adapter: makeAdapter() as never,
+      tasks: [makeTask()],
+      runtimeOptions,
+      taskState: new FileTaskStateStore(join(stateDir, `${String(Math.random())}.json`)),
+    taskOptions: new FileTaskOptionsStore(join(stateDir, `opts-${String(Math.random())}.json`)),
+      logger: silentLogger,
+    });
+    await orchestrator.init();
+    return { orchestrator, path };
+  };
+
+  it("reports a file-backed registry as writable", async () => {
+    const { orchestrator } = await withFileStore();
+    expect(orchestrator.state().registryWritable).toBe(true);
+  });
+
+  it("reports an in-memory registry as read-only and refuses edits", async () => {
+    const orchestrator = makeOrchestrator();
+    await orchestrator.init();
+    expect(orchestrator.state().registryWritable).toBe(false);
+    await expect(orchestrator.addAccount({ id: "x", username: "u", password: "p" })).rejects.toBeInstanceOf(
+      ControlError,
+    );
+  });
+
+  it("adds an account and starts tracking it immediately", async () => {
+    const { orchestrator } = await withFileStore();
+    const view = await orchestrator.addAccount({ id: "new", username: "u", password: "p", label: "New" });
+
+    expect(view).toMatchObject({ accountId: "new", label: "New", status: "offline" });
+    expect(orchestrator.state().accounts.map((account) => account.accountId)).toEqual(["a", "new"]);
+    expect(view.tasks).toHaveLength(1);
+  });
+
+  it("emits a state event when an account is added", async () => {
+    const { orchestrator } = await withFileStore();
+    const states: ControlState[] = [];
+    orchestrator.subscribe((event) => {
+      if (event.type === "state") states.push(event.state);
+    });
+    await orchestrator.addAccount({ id: "watched", username: "u", password: "p" });
+    expect(states.at(-1)?.accounts.some((account) => account.accountId === "watched")).toBe(true);
+  });
+
+  it("removes an account and stops tracking it", async () => {
+    const { orchestrator } = await withFileStore();
+    await orchestrator.addAccount({ id: "temp", username: "u", password: "p" });
+    await orchestrator.removeAccount("temp");
+
+    expect(orchestrator.state().accounts.map((account) => account.accountId)).toEqual(["a"]);
+    await expect(orchestrator.login("temp")).rejects.toBeInstanceOf(ControlError);
+  });
+
+  it("rejects removing an unknown account", async () => {
+    const { orchestrator } = await withFileStore();
+    await expect(orchestrator.removeAccount("ghost")).rejects.toBeInstanceOf(ControlError);
+  });
+
+  it("rejects a duplicate id", async () => {
+    const { orchestrator } = await withFileStore();
+    await expect(orchestrator.addAccount({ id: "a", username: "u", password: "p" })).rejects.toThrow(
+      /already exists/,
+    );
+  });
+});
+
+describe("reveal and hide", () => {
+  it("starts every account in the background, with no window", async () => {
+    const orchestrator = makeOrchestrator();
+    await orchestrator.init();
+    expect(orchestrator.state().accounts.every((account) => !account.visible)).toBe(true);
+  });
+
+  it("refuses to reveal an account that is not signed in", async () => {
+    const orchestrator = makeOrchestrator();
+    await orchestrator.init();
+    await expect(orchestrator.reveal("a")).rejects.toThrowError(/not signed in/);
+  });
+
+  it("rejects an unknown account", async () => {
+    const orchestrator = makeOrchestrator();
+    await orchestrator.init();
+    await expect(orchestrator.reveal("ghost")).rejects.toBeInstanceOf(ControlError);
+    await expect(orchestrator.hide("ghost")).rejects.toBeInstanceOf(ControlError);
+  });
+
+  it("hiding an already-background session is a no-op", async () => {
+    const orchestrator = makeOrchestrator();
+    await orchestrator.init();
+    const view = await orchestrator.hide("a");
+    expect(view.visible).toBe(false);
+  });
+
+  it("refuses to reveal when the panel has no display", async () => {
+    const orchestrator = new Orchestrator({
+      gameId: "fake-game",
+      store,
+      adapter: makeAdapter() as never,
+      tasks: [makeTask()],
+      runtimeOptions,
+      neverReveal: true,
+      taskState: new FileTaskStateStore(join(stateDir, `${String(Math.random())}.json`)),
+    taskOptions: new FileTaskOptionsStore(join(stateDir, `opts-${String(Math.random())}.json`)),
+      logger: silentLogger,
+    });
+    await orchestrator.init();
+    expect(orchestrator.state().canReveal).toBe(false);
+    await expect(orchestrator.reveal("a")).rejects.toThrowError(/without a display/);
   });
 });
 

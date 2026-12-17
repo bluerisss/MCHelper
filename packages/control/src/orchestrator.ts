@@ -1,6 +1,18 @@
-import { AccountSessionManager, type ManagedAccountSession } from "@gamepilot/accounts";
+import {
+  AccountSessionManager,
+  type FileAccountStore,
+  type ManagedAccountSession,
+  type NewAccountInput,
+} from "@gamepilot/accounts";
 import { PlaywrightBrowserRuntime } from "@gamepilot/browser-runtime";
-import { FileTaskStateStore, TaskLoop, gate, resolveLimits, type TaskLimits } from "@gamepilot/scheduler";
+import {
+  FileTaskOptionsStore,
+  FileTaskStateStore,
+  TaskLoop,
+  gate,
+  resolveLimits,
+  type TaskLimits,
+} from "@gamepilot/scheduler";
 import type {
   Account,
   AccountStore,
@@ -11,6 +23,8 @@ import type {
   GameSessionPreparer,
   GameStatusProvider,
   Logger,
+  TaskChoice,
+  TaskChoiceProvider,
   LogLevel,
   TaskContext,
   TaskResult,
@@ -19,11 +33,31 @@ import type { AccountStatus, AccountView, ControlEvent, ControlListener, Control
 
 export interface OrchestratorOptions {
   readonly gameId: string;
-  readonly store: AccountStore;
-  readonly adapter: GameAdapter & GameAuthenticator & GameStatusProvider & GameSessionPreparer;
+  /** A `FileAccountStore` additionally allows adding and removing accounts. */
+  readonly store: AccountStore | FileAccountStore;
+  readonly adapter: GameAdapter &
+    GameAuthenticator &
+    GameStatusProvider &
+    GameSessionPreparer &
+    TaskChoiceProvider;
   readonly tasks: readonly AutomationTask[];
+  /**
+   * Browser options. `headless` here is ignored: the orchestrator runs a
+   * headless browser for background work and launches a headed one on demand.
+   */
   readonly runtimeOptions: BrowserRuntimeOptions;
-  readonly taskStatePath: string;
+  /**
+   * When true the panel never opens a window, so sessions stay headless and
+   * "reveal" is refused. For a host with no display.
+   */
+  readonly neverReveal?: boolean;
+  /**
+   * Shared task state. Injected rather than built from a path because a task
+   * may need the same store - two instances pointed at one file would clobber
+   * each other's writes.
+   */
+  readonly taskState: FileTaskStateStore;
+  readonly taskOptions: FileTaskOptionsStore;
   readonly logger?: Logger;
   /** Entries kept in the ring buffer served to new UI clients. Default 200. */
   readonly logBufferSize?: number;
@@ -35,6 +69,9 @@ interface AccountRuntime {
   error: string | null;
   onlineSince: string | null;
   resumedSession: boolean;
+  /** Which browser this account's session currently lives in. */
+  visible: boolean;
+  moving: boolean;
   session: ManagedAccountSession | null;
   game: AccountView["game"];
   /** Live task loops, keyed by task id. */
@@ -62,29 +99,178 @@ export class Orchestrator {
   readonly #listeners = new Set<ControlListener>();
   readonly #logBuffer: LogEntry[] = [];
   readonly #taskState: FileTaskStateStore;
+  readonly #taskOptions: FileTaskOptionsStore;
 
-  #runtime: PlaywrightBrowserRuntime | null = null;
-  #manager: AccountSessionManager | null = null;
-  #starting: Promise<void> | null = null;
+  /** Keyed by visibility: `false` = the background browser, `true` = the window one. */
+  readonly #runtimes = new Map<boolean, PlaywrightBrowserRuntime>();
+  readonly #managers = new Map<boolean, AccountSessionManager>();
+  readonly #starting = new Map<boolean, Promise<void>>();
 
   public constructor(options: OrchestratorOptions) {
     this.#options = options;
     this.#logger = options.logger ?? consoleLogger();
-    this.#taskState = new FileTaskStateStore(options.taskStatePath);
+    this.#taskState = options.taskState;
+    this.#taskOptions = options.taskOptions;
 
-    for (const account of options.store.list()) {
-      this.#accounts.set(account.id, {
-        account,
-        status: "offline",
-        error: null,
-        onlineSince: null,
-        resumedSession: false,
-        session: null,
-        game: null,
-        loops: new Map(),
-        stopping: new Set(),
-        lastResults: new Map(),
-      });
+    for (const account of options.store.list()) this.#track(account);
+  }
+
+  #track(account: Account): AccountRuntime {
+    const runtime: AccountRuntime = {
+      account,
+      status: "offline",
+      error: null,
+      onlineSince: null,
+      resumedSession: false,
+      visible: false,
+      moving: false,
+      session: null,
+      game: null,
+      loops: new Map(),
+      stopping: new Set(),
+      lastResults: new Map(),
+    };
+    this.#accounts.set(account.id, runtime);
+    return runtime;
+  }
+
+  /** The store, when it is one that supports registry edits. */
+  #writableStore(): FileAccountStore {
+    const store = this.#options.store as Partial<FileAccountStore>;
+    if (typeof store.add !== "function" || store.writable !== true) {
+      throw new ControlError(
+        "The account registry is not writable here. Create accounts.json (see accounts.example.json).",
+      );
+    }
+    return store as FileAccountStore;
+  }
+
+  // --- registry --------------------------------------------------------------
+
+  /** Adds an account to the registry and starts tracking it. */
+  public async addAccount(input: NewAccountInput): Promise<AccountView> {
+    const account = await this.#writableStore().add(input);
+    const runtime = this.#track(account);
+    this.#log("info", account.id, "Account added to the registry.");
+    this.#emitState();
+    return this.#view(runtime);
+  }
+
+  /** Removes an account, closing its session first if one is open. */
+  public async removeAccount(accountId: string): Promise<void> {
+    const runtime = this.#require(accountId);
+    if (runtime.status !== "offline") await this.logout(accountId);
+    await this.#writableStore().remove(accountId);
+    this.#accounts.delete(accountId);
+    this.#log("info", accountId, "Account removed from the registry.");
+    this.#emitState();
+  }
+
+  /**
+   * Shows this account's session, doing whichever of the two is needed:
+   * opening a window for a session that is running in the background, or
+   * raising the window it already has.
+   */
+  public async reveal(accountId: string): Promise<AccountView> {
+    const runtime = this.#require(accountId);
+    if (this.#options.neverReveal === true) {
+      throw new ControlError("This panel is running without a display, so sessions cannot be shown.");
+    }
+    if (runtime.session === null || runtime.status !== "online") {
+      throw new ControlError(`"${accountId}" is not signed in.`);
+    }
+    if (runtime.moving) throw new ControlError(`"${accountId}" is already being moved.`);
+
+    if (runtime.visible) {
+      await runtime.session.session.bringToFront();
+      return this.#view(runtime);
+    }
+
+    await this.#moveSession(runtime, true);
+    const moved = runtime.session;
+    if (moved !== null && runtime.status === "online") await moved.session.bringToFront();
+    return this.#view(runtime);
+  }
+
+  /** Puts a visible session back into the background browser. */
+  public async hide(accountId: string): Promise<AccountView> {
+    const runtime = this.#require(accountId);
+    if (!runtime.visible || runtime.session === null) return this.#view(runtime);
+    if (runtime.moving) throw new ControlError(`"${accountId}" is already being moved.`);
+    await this.#moveSession(runtime, false);
+    return this.#view(runtime);
+  }
+
+  /**
+   * Moves a signed-in session between the background and visible browsers.
+   *
+   * `headless` is fixed when a browser is launched, so a session cannot simply
+   * be shown: it is closed in one browser and reopened in the other, carrying
+   * its cookies across through the saved storage state. The game sees a page
+   * reload, not a fresh sign-in.
+   *
+   * Running tasks are stopped first and restarted afterwards. They hold a
+   * reference to the old session, and letting a task click into a page that is
+   * being closed is exactly the kind of race worth designing out.
+   */
+  async #moveSession(runtime: AccountRuntime, toVisible: boolean): Promise<void> {
+    const accountId = runtime.account.id;
+    const wasRunning = [...runtime.loops.keys()];
+
+    runtime.moving = true;
+    this.#emitState();
+    this.#log("info", accountId, toVisible ? "Opening a window for this session…" : "Returning this session to the background…");
+
+    try {
+      for (const taskId of wasRunning) this.stopTask(accountId, taskId);
+      await this.#waitForLoops(runtime);
+
+      const previous = runtime.session;
+      if (previous !== null) {
+        // Carry cookies across; without this the new context starts signed out.
+        await previous.session.saveStorageState().catch(() => null);
+        await this.#managers.get(runtime.visible)?.close(accountId);
+      }
+      runtime.session = null;
+      runtime.visible = toVisible;
+
+      const manager = await this.#ensureManager(toVisible);
+      const entry = await manager.open(runtime.account);
+      if (entry.state !== "ready") {
+        runtime.status = "error";
+        runtime.error = entry.error ?? "Could not reopen the session.";
+        this.#log("error", accountId, runtime.error);
+        return;
+      }
+
+      runtime.session = entry;
+      runtime.resumedSession = entry.auth?.reusedSession ?? false;
+      await this.#options.adapter.ensureReady(entry.session).catch(() => false);
+      await this.refresh(accountId);
+    } finally {
+      runtime.moving = false;
+      this.#emitState();
+    }
+
+    for (const taskId of wasRunning) {
+      try {
+        this.startTask(accountId, taskId);
+      } catch (error) {
+        this.#log("warn", accountId, `Could not restart task "${taskId}": ${message(error)}`);
+      }
+    }
+  }
+
+  /** Waits for this account's task loops to unwind after a stop request. */
+  async #waitForLoops(runtime: AccountRuntime, timeoutMs = 20_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (runtime.loops.size > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (runtime.loops.size > 0) {
+      this.#log("warn", runtime.account.id, "A task did not stop in time; moving the session anyway.");
+      runtime.loops.clear();
+      runtime.stopping.clear();
     }
   }
 
@@ -103,33 +289,93 @@ export class Orchestrator {
   // --- lifecycle -------------------------------------------------------------
 
   public async init(): Promise<void> {
-    await this.#taskState.load();
+    await Promise.all([this.#taskState.load(), this.#taskOptions.load()]);
   }
 
-  /** Launches the browser on first use. Concurrent callers share one launch. */
-  async #ensureRuntime(): Promise<AccountSessionManager> {
-    if (this.#manager !== null && this.#runtime?.isLaunched === true) return this.#manager;
-    this.#starting ??= (async () => {
-      this.#log("info", null, `Launching Chromium (headless=${String(this.#options.runtimeOptions.headless)})`);
-      const runtime = new PlaywrightBrowserRuntime(this.#options.runtimeOptions, this.#logger);
-      await runtime.launch();
-      this.#runtime = runtime;
-      this.#manager = new AccountSessionManager({
-        runtime,
-        authenticator: this.#options.adapter,
-        store: this.#options.store,
-        logger: this.#logger,
-        concurrency: 1,
-      });
-    })();
+  /**
+   * Options the operator can tick for a task, read from that account's live
+   * session. Needs the account to be signed in: the list depends on the
+   * character, so there is nothing to read without one.
+   */
+  public async taskChoices(accountId: string, taskId: string): Promise<readonly TaskChoice[]> {
+    const runtime = this.#require(accountId);
+    this.#task(taskId);
+    if (runtime.session === null || runtime.status !== "online") {
+      throw new ControlError(`"${accountId}" chưa đăng nhập, không đọc được danh sách.`);
+    }
+    return await this.#options.adapter.listTaskChoices(runtime.session.session, taskId);
+  }
+
+  /** Current settings for one task on one account. */
+  public taskOptions(accountId: string, taskId: string): Readonly<Record<string, unknown>> {
+    this.#require(accountId);
+    this.#task(taskId);
+    return this.#taskOptions.get(accountId, taskId);
+  }
+
+  /**
+   * Saves settings for one task on one account.
+   *
+   * A running loop keeps the settings it started with - the task reads them
+   * once per run through its context - so a change applies from the next run.
+   */
+  public async setTaskOptions(
+    accountId: string,
+    taskId: string,
+    options: Record<string, unknown>,
+  ): Promise<AccountView> {
+    const runtime = this.#require(accountId);
+    this.#task(taskId);
+    await this.#taskOptions.set(accountId, taskId, options);
+    this.#log("info", accountId, `Settings saved for task "${taskId}".`);
+    this.#emitState();
+    return this.#view(runtime);
+  }
+
+  /**
+   * Launches one of the two browsers on first use. Concurrent callers share
+   * the launch.
+   *
+   * The headless browser does the unattended work; the headed one exists only
+   * so the operator can watch or take over. They are separate processes
+   * because `headless` is fixed at launch and cannot be changed afterwards.
+   */
+  async #ensureManager(visible: boolean): Promise<AccountSessionManager> {
+    const existing = this.#managers.get(visible);
+    if (existing !== undefined && this.#runtimes.get(visible)?.isLaunched === true) return existing;
+
+    let starting = this.#starting.get(visible);
+    if (starting === undefined) {
+      starting = (async () => {
+        this.#log("info", null, visible ? "Opening a visible browser…" : "Starting the background browser…");
+        const runtime = new PlaywrightBrowserRuntime(
+          { ...this.#options.runtimeOptions, headless: !visible },
+          this.#logger,
+        );
+        await runtime.launch();
+        this.#runtimes.set(visible, runtime);
+        this.#managers.set(
+          visible,
+          new AccountSessionManager({
+            runtime,
+            authenticator: this.#options.adapter,
+            store: this.#options.store,
+            logger: this.#logger,
+            concurrency: 1,
+          }),
+        );
+      })();
+      this.#starting.set(visible, starting);
+    }
 
     try {
-      await this.#starting;
+      await starting;
     } finally {
-      this.#starting = null;
+      this.#starting.delete(visible);
     }
-    if (this.#manager === null) throw new Error("Browser runtime failed to start.");
-    return this.#manager;
+    const manager = this.#managers.get(visible);
+    if (manager === undefined) throw new Error("Browser runtime failed to start.");
+    return manager;
   }
 
   /** Stops every loop, closes every session, shuts the browser down. */
@@ -141,15 +387,17 @@ export class Orchestrator {
         runtime.stopping.delete(taskId);
       }
     }
-    await this.#manager?.closeAll();
-    await this.#runtime?.close();
-    this.#runtime = null;
-    this.#manager = null;
+    for (const manager of this.#managers.values()) await manager.closeAll();
+    for (const runtime of this.#runtimes.values()) await runtime.close();
+    this.#managers.clear();
+    this.#runtimes.clear();
     for (const runtime of this.#accounts.values()) {
       runtime.status = "offline";
       runtime.session = null;
       runtime.game = null;
       runtime.onlineSince = null;
+      runtime.visible = false;
+      runtime.moving = false;
     }
     this.#emitState();
   }
@@ -157,10 +405,11 @@ export class Orchestrator {
   // --- account actions -------------------------------------------------------
 
   /**
-   * Signs an account in and leaves its window open.
+   * Signs an account in, in the background browser.
    *
-   * In headed mode this is literally the operator's window: the automation and
-   * the human share it, which is the whole point of the control panel.
+   * No window appears: tasks do not need one, and ten accounts each opening a
+   * window on sign-in is unusable. Call `reveal()` when you want to see or
+   * take over a session.
    */
   public async login(accountId: string): Promise<AccountView> {
     const runtime = this.#require(accountId);
@@ -173,7 +422,7 @@ export class Orchestrator {
     this.#log("info", accountId, "Signing in…");
 
     try {
-      const manager = await this.#ensureRuntime();
+      const manager = await this.#ensureManager(runtime.visible);
       const entry = await manager.open(runtime.account);
       if (entry.state !== "ready") {
         runtime.status = "error";
@@ -211,12 +460,13 @@ export class Orchestrator {
       runtime.loops.delete(taskId);
       runtime.stopping.delete(taskId);
     }
-    if (runtime.session !== null) await this.#manager?.close(accountId);
+    if (runtime.session !== null) await this.#managers.get(runtime.visible)?.close(accountId);
     runtime.session = null;
     runtime.status = "offline";
     runtime.game = null;
     runtime.onlineSince = null;
     runtime.error = null;
+    runtime.visible = false;
     this.#log("info", accountId, "Session closed.");
     this.#emitState();
     return this.#view(runtime);
@@ -270,6 +520,7 @@ export class Orchestrator {
       session,
       logger: this.#scopedLogger(accountId),
       dryRun: false,
+      options: this.#taskOptions.get(accountId, taskId),
     };
 
     // Fire and forget: the loop owns its own lifetime and reports through events.
@@ -304,7 +555,8 @@ export class Orchestrator {
   public state(): ControlState {
     return {
       gameId: this.#options.gameId,
-      headless: this.#options.runtimeOptions.headless,
+      canReveal: this.#options.neverReveal !== true,
+      registryWritable: (this.#options.store as Partial<FileAccountStore>).writable === true,
       updatedAt: new Date().toISOString(),
       accounts: [...this.#accounts.values()].map((runtime) => this.#view(runtime)),
     };
@@ -320,6 +572,8 @@ export class Orchestrator {
       error: runtime.error,
       onlineSince: runtime.onlineSince,
       resumedSession: runtime.resumedSession,
+      visible: runtime.visible,
+      moving: runtime.moving,
       game: runtime.game,
       tasks: this.#options.tasks.map((task) => this.#taskView(runtime, task)),
     };
@@ -330,10 +584,14 @@ export class Orchestrator {
     const limits = resolveLimits(task);
     const decision = gate(state, limits);
     const result = runtime.lastResults.get(task.id) ?? null;
+    const saved = this.#taskOptions.get(runtime.account.id, task.id);
+    const selected = Object.values(saved).find((value) => Array.isArray(value));
 
     return {
       taskId: task.id,
       displayName: task.displayName,
+      configurable: task.configurable === true,
+      selectedCount: Array.isArray(selected) ? selected.length : 0,
       running: runtime.loops.has(task.id),
       stopping: runtime.stopping.has(task.id),
       runsToday: state.runsToday,

@@ -108,6 +108,13 @@ export interface BrowserSession {
   /** Frame URLs, main frame first. */
   frameUrls(): string[];
   /**
+   * Raises this session's window/tab above the others.
+   *
+   * With one window per account, finding the right one by hand stops scaling
+   * at about three accounts. No-op in headless mode.
+   */
+  bringToFront(): Promise<void>;
+  /**
    * Persists cookies/storage for this session's `storageKey`, so the next run
    * can resume without signing in again. No-op when no key was given.
    * Returns the file written, or null.

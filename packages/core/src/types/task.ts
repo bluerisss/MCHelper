@@ -19,6 +19,12 @@ export interface AutomationTask {
    * limit is whatever the game itself reports; this is belt-and-braces.
    */
   readonly dailyLimit: number;
+  /**
+   * True when the operator picks what this task works on. The control panel
+   * offers a settings control only for these, and fills it by asking the
+   * adapter for the task's choices.
+   */
+  readonly configurable?: boolean;
 
   /**
    * Cheap check for whether running now could do anything. Should not perform
@@ -36,6 +42,20 @@ export interface TaskContext {
   readonly logger: Logger;
   /** True when the caller only wants to see what would happen. */
   readonly dryRun: boolean;
+  /**
+   * Per-account settings for this task, as saved from the control panel.
+   *
+   * Untyped on purpose: the scheduler stores and forwards these without
+   * understanding them, so a task can gain a setting without the scheduler
+   * or the account layer changing. Each task validates what it reads.
+   */
+  readonly options: Readonly<Record<string, unknown>>;
+}
+
+/** Per-account, per-task settings that survive restarts. */
+export interface TaskOptionsStore {
+  get(accountId: string, taskId: string): Readonly<Record<string, unknown>>;
+  set(accountId: string, taskId: string, options: Record<string, unknown>): Promise<void>;
 }
 
 export interface TaskProbe {
@@ -81,9 +101,19 @@ export interface TaskState {
    */
   readonly lastPerformedAt: string | null;
   readonly lastOutcome: TaskOutcome | null;
+  /**
+   * Named sub-counters that reset with the day alongside `runsToday`.
+   *
+   * A task whose limit is per-item rather than per-run needs these: the pet
+   * arena has one allowance, but dungeons are capped individually, and the
+   * game shows no counter of its own for them.
+   */
+  readonly counters: Readonly<Record<string, number>>;
 }
 
 export interface TaskStateStore {
   get(accountId: string, taskId: string): TaskState;
   record(accountId: string, taskId: string, outcome: TaskOutcome): Promise<TaskState>;
+  /** Increments one named sub-counter. */
+  bump(accountId: string, taskId: string, counter: string, by?: number): Promise<TaskState>;
 }

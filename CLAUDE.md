@@ -2,14 +2,16 @@
 
 Multi-game browser automation platform. **Phases 1-4 complete**: discovery +
 runtime; multi-account + HUD layer; unattended tasks (pet arena); local control
-panel. Read `docs/architecture.md` before changing module boundaries,
-`docs/phase-3.md` for the task layer and `docs/phase-4.md` for the panel.
+panel; daily dungeons. Read `docs/architecture.md` before changing module
+boundaries, `docs/phase-3.md` for the task layer, `docs/phase-4.md` for the
+panel and `docs/phase-5.md` for the dungeon task.
 
 ## Commands
 
 ```bash
 pnpm install      # installs deps + Chromium
-pnpm test         # vitest: unit + Playwright integration (offline, no account)
+pnpm test         # fast suite, ~5s - run this routinely
+pnpm test:all     # everything incl. slow game-flow tests (~8 min) - before a release
 pnpm typecheck    # tsc --noEmit, strict
 pnpm accounts     # list the account registry (no browser)
 pnpm status --accounts=all --dismiss-modals   # sign in N accounts, report HUD
@@ -31,8 +33,15 @@ Run a single test file with `npx vitest run tests/unit/coordinates.test.ts`.
   `AutomationTask`, not a scheduler change.
 - **`control` must stay game-agnostic too.** It depends on `GameAuthenticator`,
   `GameSessionPreparer` and `GameStatusProvider` - never on an adapter class.
+- **Sessions sign in headless; a window only appears when asked for.** The
+  orchestrator runs two browser processes and moves a session between them,
+  because `headless` is fixed at launch. Stop running tasks before a move -
+  they hold the old session reference.
 - **The panel binds loopback only and has no auth.** Do not add a host flag, do
   not relax the static-file guard, do not put credentials in an API response.
+- **Registry writes go through `FileAccountStore.add/remove`**, which validate
+  exactly as the constructor does and persist with mode `0600`. A failed write
+  rolls the in-memory change back - keep it that way.
   `core` has zero runtime dependencies. Playwright is imported in
   `packages/browser-runtime` and nowhere else.
 - **No game-specific knowledge below the adapter layer.** If `core` or
@@ -81,7 +90,13 @@ These are enforced in code; don't work around them.
   move, the outcome is `failed` and no quota is consumed.
 - **Overrides may only soften limits.** `resolveLimits` enforces this.
 - **Route every click through `planElementClick` / `executeClick`.** Never call
-  `session.click` with a raw coordinate from a task.
+  `session.click` with a raw coordinate from a task. Where Playwright's
+  actionability check is unusable (tiny or overlapped game controls), a
+  page-side click is acceptable for *navigation* only - any click that spends
+  something must still hit-test first. See `clickThroughPage` vs
+  `startAutoDungeon` in `dungeon.ts`.
+- **Count the outcome, not the click.** Confirm from the game's own state that
+  something happened before consuming quota.
 
 ## Current scope boundary
 
@@ -94,6 +109,11 @@ Do **not** add, unless explicitly asked:
 
 ## Testing
 
+**`*.slow.test.ts` is excluded from `pnpm test`.** Those drive full game flows
+through a real browser and take minutes; real use exercises the same paths
+constantly, so they are run deliberately (`pnpm test:all`) rather than on every
+change. Put a new test there only if it genuinely needs a long flow.
+
 Tests must never depend on the live game or a real account. Local HTML fixtures
 in `tests/fixtures/` are served over HTTP by `tests/fixtures/server.ts`;
 `portal-page.html` and `client-page.html` reproduce the markup observed on the
@@ -105,11 +125,40 @@ live site, including a stand-in login flow.
 will happily match - and if that element comes first in the DOM, the wrong node
 gets the update. The status dot uses `data-state` for exactly this reason.
 
+## Gotcha: `:invalid` fires before the user types
+
+A required input with no placeholder is `:invalid` the moment it renders, so
+`:invalid:not(:placeholder-shown)` does not delay anything. Use `:user-invalid`.
+
 ## Gotcha: `hidden` loses to an explicit `display`
 
 Any rule setting `display: grid|flex|block` on an element beats the `[hidden]`
 attribute. `styles.css` carries an explicit `[hidden] { display: none !important; }`;
 do not remove it.
+
+## Gotcha: quest marks are `!` AND `?`
+
+`!` means a quest can be taken, `?` means it is taken and waiting to be handed
+in. Both are actionable. Filtering on `!` alone skips every hand-in, which in
+the dungeon task meant no ticket was ever collected.
+
+## Gotcha: diagnosing around a live bug
+
+The dungeon task was briefly built on "the game runs one dungeon at a time",
+concluded from a start that failed while the quest code was broken and no
+tickets existed. The game runs them concurrently. Before turning an observed
+failure into a rule, check that nothing else in the path is already broken.
+
+## Gotcha: not every dialog is a `.mc-win`
+
+The dungeon cost confirmation is `.amount-dialog.confirm-dialog`, outside the
+`#stage` window list. A scan for `.mc-win` misses it, and the button it covers
+then looks like it simply does nothing.
+
+## Gotcha: panels render after their window
+
+`.auto-task` becomes visible before its cards have layout. Wait for a card's
+button to have a real box, not just for the window.
 
 ## Gotcha: every game window is a `.mc-win`
 

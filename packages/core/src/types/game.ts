@@ -125,3 +125,24 @@ export interface GameStatusProvider {
 export interface GameSessionPreparer {
   ensureReady(session: BrowserSession): Promise<boolean>;
 }
+
+/**
+ * One option the operator can tick for a task, read from the live game.
+ *
+ * Generic on purpose: a dungeon list today, something else tomorrow. The
+ * control layer renders these without knowing what they mean.
+ */
+export interface TaskChoice {
+  /** Stored in the task's settings and matched by the task. */
+  readonly value: string;
+  readonly label: string;
+  /** Short secondary text, e.g. a level requirement. */
+  readonly detail: string | null;
+  /** False when the game lists it but the character cannot use it. */
+  readonly available: boolean;
+}
+
+/** An adapter that can list a task's choices from a live session. */
+export interface TaskChoiceProvider {
+  listTaskChoices(session: BrowserSession, taskId: string): Promise<readonly TaskChoice[]>;
+}

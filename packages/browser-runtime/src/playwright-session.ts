@@ -273,6 +273,10 @@ export class PlaywrightSession implements BrowserSession {
     this.#failedRequests = [];
   }
 
+  public async bringToFront(): Promise<void> {
+    await this.#page.bringToFront();
+  }
+
   public frameUrls(): string[] {
     return this.#page.frames().map((frame) => redactUrl(frame.url()));
   }

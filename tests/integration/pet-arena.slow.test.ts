@@ -180,7 +180,7 @@ describe("chooseOpponent", () => {
 describe("PetArenaTask", () => {
   const limits = { dailyLimit: 20, minIntervalMs: 600_000 };
 
-  const context = (dryRun = false): TaskContext => ({ account, session, logger: silentLogger, dryRun });
+  const context = (dryRun = false): TaskContext => ({ account, session, logger: silentLogger, dryRun, options: {} });
 
   const freshStore = async (): Promise<FileTaskStateStore> => {
     const store = new FileTaskStateStore(join(artifactsDir, `${String(Math.random())}.json`));

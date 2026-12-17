@@ -1,9 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { loadAccounts } from "@gamepilot/accounts";
-import { MagicCampusAdapter, PetArenaTask, type OpponentStrategy } from "@gamepilot/adapter-magic-campus";
+import {
+  DailyDungeonTask,
+  MagicCampusAdapter,
+  PetArenaTask,
+  type OpponentStrategy,
+} from "@gamepilot/adapter-magic-campus";
 import { Orchestrator } from "@gamepilot/control";
 import { ConfigError, createLogger, loadConfig, loadDotEnv, resolveFromWorkspace } from "@gamepilot/core";
+import { FileTaskOptionsStore, FileTaskStateStore } from "@gamepilot/scheduler";
 import { startControlServer } from "./server";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -26,9 +32,10 @@ const main = async (): Promise<void> => {
   const config = loadConfig();
   const logger = createLogger("control");
 
-  // A control panel exists so the operator can watch and take over, which only
-  // works with a real window. Headless stays available for a server box.
-  const headless = flags.has("headless") ? true : false;
+  // Sessions sign in headless and tasks run there; a window is opened only
+  // when the operator asks for one. `--no-display` is for a host that has
+  // none, where "show this session" can never work.
+  const neverReveal = flags.has("no-display") || flags.has("headless");
 
   const adapter = new MagicCampusAdapter({ portalUrl: config.gameUrl, clientUrl: config.gameClientUrl });
   const store = loadAccounts({
@@ -45,13 +52,24 @@ const main = async (): Promise<void> => {
   }
 
   const strategy = (flags.get("strategy") ?? "lowest-rank") as OpponentStrategy;
+  // One store instance, shared: the dungeon task counts its own per-dungeon
+  // quota through it, and two instances on one file would clobber each other.
+  const stateRoot = resolveFromWorkspace(".gamepilot");
+  const sharedState = new FileTaskStateStore(join(stateRoot, "tasks.json"));
+  const taskOptions = new FileTaskOptionsStore(join(stateRoot, "task-options.json"));
+
   const orchestrator = new Orchestrator({
     gameId: adapter.metadata.id,
     store,
     adapter,
-    tasks: [new PetArenaTask({ adapter, strategy })],
-    runtimeOptions: { ...config.runtime, headless },
-    taskStatePath: join(resolveFromWorkspace(".gamepilot"), "tasks.json"),
+    tasks: [
+      new PetArenaTask({ adapter, strategy }),
+      new DailyDungeonTask({ adapter, stateStore: sharedState }),
+    ],
+    runtimeOptions: config.runtime,
+    neverReveal,
+    taskState: sharedState,
+    taskOptions,
     logger,
   });
   await orchestrator.init();
@@ -63,7 +81,11 @@ const main = async (): Promise<void> => {
 
   const server = await startControlServer({ orchestrator, publicDir: PUBLIC_DIR, port });
   logger.info(`Control panel: ${server.url}`);
-  logger.info(headless ? "Browser runs headless - you will not see the game windows." : "Browser runs headed - each account opens its own window.");
+  logger.info(
+    neverReveal
+      ? "Running without a display: sessions stay in the background and cannot be shown."
+      : 'Sessions run in the background. Use "Hiện phiên" to open a window for one.',
+  );
 
   let shuttingDown = false;
   const shutdown = (): void => {

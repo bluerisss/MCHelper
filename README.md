@@ -6,6 +6,7 @@ Modular, multi-game browser automation platform.
 - **Phase 2 - complete:** multi-account sessions and the HUD interaction layer.
 - **Phase 3 - complete:** unattended tasks. First utility: pet arena.
 - **Phase 4 - complete:** local control panel with a window per account.
+- **Phase 5 - complete:** daily dungeons (`Phụ bản`), with per-account dungeon selection.
 
 The game ships most of its own automation, so GamePilot handles the parts you
 would otherwise click by hand - pacing, quotas and bookkeeping across accounts.
@@ -16,21 +17,29 @@ would otherwise click by hand - pacing, quotas and bookkeeping across accounts.
 pnpm install                            # also installs the Chromium build Playwright needs
 cp .env.example .env                    # then set GAMEPILOT_GAME_URL
 cp accounts.example.json accounts.json  # then add the accounts you own
-pnpm test                               # 307 tests, no network or game account required
+pnpm test                               # 298 tests in ~5s (fast suite)
 pnpm ui                                 # control panel at http://127.0.0.1:4173
 ```
 
 ## Control panel
 
-`pnpm ui` serves a local web UI. Each account has its own **Đăng nhập** button;
-pressing it opens that account's game in **its own Chromium window** - the real
-session, not a stream - so you can click in it while a task runs and watch the
-automation work.
+`pnpm ui` serves a local web UI.
+
+**Đăng nhập** signs an account in *in the background* - no window appears, and
+tasks run perfectly well without one. When you want to watch or take over,
+**Hiện phiên** opens a window for that session, or raises it if one is already
+open. **Ẩn phiên** sends it back to the background.
+
+The window is the real session, not a stream, so you can click in it while a
+task is running.
+
+Accounts can be added and removed from the panel; it writes `accounts.json`
+directly (mode `0600`).
 
 | Flag | Effect |
 | --- | --- |
 | `--port=4199` | Serve on a different port |
-| `--headless` | No game windows (for a machine with no display) |
+| `--no-display` | Never open windows (for a machine with no display) |
 | `--strategy=<s>` | Default opponent choice for the pet arena |
 
 The panel binds `127.0.0.1` only and has no authentication - do not expose the
@@ -72,6 +81,12 @@ pnpm status --accounts=all              # sign every account in and report its s
 The pet arena's rules come from the game itself: a 10-minute cooldown and 20
 challenges a day, read off the panel rather than counted in parallel.
 
+**Phụ bản hằng ngày** walks to the quest NPC in Tiên Lạp Thành, accepts the
+quests for the dungeons you ticked, and runs them on auto-complete (3 per
+dungeon per day). Tick the dungeons with the ⚙ button on the task row - the
+list is read from your character's own game, so level-gated dungeons show as
+unavailable. See [`docs/phase-5.md`](docs/phase-5.md).
+
 ### Discovery (Phase 1)
 
 | Command | What it does |
@@ -85,7 +100,9 @@ challenges a day, read off the panel rather than counted in parallel.
 | `pnpm click --x=800 --y=450` | Dry run at an explicit coordinate. |
 | `pnpm click --enter-world` | Enters the world view first, then plans the click there. |
 | `pnpm click --execute --authorized-by=<name>` | Performs exactly **one** click. Refuses without both flags. |
-| `pnpm test` | Full suite (unit + Playwright integration against local fixtures). |
+| `pnpm test` | Fast suite - 298 tests in about 5 seconds. |
+| `pnpm test:all` | Everything, including the slow game-flow tests (~8 minutes). |
+| `pnpm test:slow` | Only the slow ones. |
 | `pnpm typecheck` | Strict TypeScript check across the workspace. |
 
 Run `pnpm --filter @gamepilot/discovery exec tsx src/cli.ts help` for all flags.
@@ -142,6 +159,7 @@ the whole run, so budget roughly 150-250 MB of Chromium per account.
 - [`docs/phase-2.md`](docs/phase-2.md) - multi-account sessions and the HUD layer.
 - [`docs/phase-3.md`](docs/phase-3.md) - unattended tasks and the pet-arena utility.
 - [`docs/phase-4.md`](docs/phase-4.md) - the control panel.
+- [`docs/phase-5.md`](docs/phase-5.md) - daily dungeons.
 - [`artifacts/reports/discovery-report.md`](artifacts/reports/discovery-report.md) - machine-generated report from the latest run.
 
 ## Operating rules

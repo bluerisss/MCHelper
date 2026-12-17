@@ -22,6 +22,7 @@ const emptyState = (accountId: string, taskId: string, day: string): TaskState =
   lastRunAt: null,
   lastPerformedAt: null,
   lastOutcome: null,
+  counters: {},
 });
 
 /**
@@ -64,7 +65,20 @@ export class FileTaskStateStore implements TaskStateStore {
     const today = localDay();
     const existing = this.#entries.get(key(accountId, taskId));
     if (existing === undefined || existing.day !== today) return emptyState(accountId, taskId, today);
-    return existing;
+    // Tolerate state written before counters existed.
+    return existing.counters === undefined ? { ...existing, counters: {} } : existing;
+  }
+
+  /** Increments a named sub-counter, creating it at zero first. */
+  public async bump(accountId: string, taskId: string, counter: string, by = 1): Promise<TaskState> {
+    const current = this.get(accountId, taskId);
+    const next: TaskState = {
+      ...current,
+      counters: { ...current.counters, [counter]: (current.counters[counter] ?? 0) + by },
+    };
+    this.#entries.set(key(accountId, taskId), next);
+    await this.#flush();
+    return next;
   }
 
   public async record(accountId: string, taskId: string, outcome: TaskOutcome): Promise<TaskState> {
@@ -79,6 +93,7 @@ export class FileTaskStateStore implements TaskStateStore {
       lastRunAt: now,
       lastPerformedAt: outcome === "performed" ? now : current.lastPerformedAt,
       lastOutcome: outcome,
+      counters: current.counters,
     };
     this.#entries.set(key(accountId, taskId), next);
     await this.#flush();

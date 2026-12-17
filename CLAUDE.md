@@ -37,6 +37,9 @@ Run a single test file with `npx vitest run tests/unit/coordinates.test.ts`.
   orchestrator runs two browser processes and moves a session between them,
   because `headless` is fixed at launch. Stop running tasks before a move -
   they hold the old session reference.
+- **Log entries carry `accountId` and `taskId`.** The UI buckets by account and
+  filters by task; a log call about a task must pass its id or it lands in the
+  account-wide view only.
 - **The panel binds loopback only and has no auth.** Do not add a host flag, do
   not relax the static-file guard, do not put credentials in an API response.
 - **Registry writes go through `FileAccountStore.add/remove`**, which validate
@@ -97,6 +100,10 @@ These are enforced in code; don't work around them.
   `startAutoDungeon` in `dungeon.ts`.
 - **Count the outcome, not the click.** Confirm from the game's own state that
   something happened before consuming quota.
+- **Say when you are done for the day.** Return `TaskProbe.exhausted` when
+  nothing will become available before midnight; the loop then stops instead
+  of polling until then, and the panel tags the task. A cooldown is not
+  exhaustion - only use it when waiting cannot help.
 
 ## Current scope boundary
 

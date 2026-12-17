@@ -28,10 +28,15 @@ export interface GateDecision {
  * misconfigured interval is stopped before it can spend quota.
  */
 export const gate = (state: TaskState, limits: TaskLimits, now = Date.now()): GateDecision => {
+  // `retryInMs: null` means "not today" rather than "wait a bit", which is
+  // what tells the loop to finish instead of sleeping.
+  if (state.exhausted) {
+    return { allowed: false, reason: "đã xong hôm nay", retryInMs: null };
+  }
   if (state.runsToday >= limits.dailyLimit) {
     return {
       allowed: false,
-      reason: `daily limit reached (${String(state.runsToday)}/${String(limits.dailyLimit)})`,
+      reason: `đã đủ lượt hôm nay (${String(state.runsToday)}/${String(limits.dailyLimit)})`,
       retryInMs: null,
     };
   }
@@ -41,12 +46,12 @@ export const gate = (state: TaskState, limits: TaskLimits, now = Date.now()): Ga
       const remaining = limits.minIntervalMs - elapsed;
       return {
         allowed: false,
-        reason: `too soon - ${formatDuration(remaining)} left of the ${formatDuration(limits.minIntervalMs)} interval`,
+        reason: `còn ${formatDuration(remaining)} nữa (giãn cách ${formatDuration(limits.minIntervalMs)})`,
         retryInMs: remaining,
       };
     }
   }
-  return { allowed: true, reason: "within quota and interval", retryInMs: null };
+  return { allowed: true, reason: "trong hạn mức và đúng giãn cách", retryInMs: null };
 };
 
 export interface RunOnceOptions {
@@ -82,7 +87,7 @@ export const runTaskOnce = async (options: RunOnceOptions): Promise<TaskResult> 
 
   const decision = gate(store.get(context.account.id, task.id), limits);
   if (!decision.allowed) {
-    context.logger.info(`[${context.account.id}] ${task.id}: skipped - ${decision.reason}`);
+    context.logger.info(`[${context.account.id}] ${task.id}: bỏ qua - ${decision.reason}`);
     return skip(decision.reason, decision.retryInMs);
   }
 
@@ -91,12 +96,12 @@ export const runTaskOnce = async (options: RunOnceOptions): Promise<TaskResult> 
     probe = await task.probe(context);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    context.logger.error(`[${context.account.id}] ${task.id}: probe failed - ${detail}`);
+    context.logger.error(`[${context.account.id}] ${task.id}: lỗi khi kiểm tra - ${detail}`);
     const result: TaskResult = {
       taskId: task.id,
       accountId: context.account.id,
       outcome: "failed",
-      detail: `probe failed: ${detail}`,
+      detail: `lỗi khi kiểm tra: ${detail}`,
       startedAt,
       durationMs: Date.now() - started,
       before: null,
@@ -108,13 +113,20 @@ export const runTaskOnce = async (options: RunOnceOptions): Promise<TaskResult> 
   }
 
   if (!probe.ready) {
-    context.logger.info(`[${context.account.id}] ${task.id}: not ready - ${probe.reason}`);
+    // A task that says it is finished for the day is recorded as such, so the
+    // loop stops and the panel can say so without re-probing.
+    if (probe.exhausted === true) {
+      await store.setExhausted(context.account.id, task.id, true);
+      context.logger.info(`[${context.account.id}] ${task.id}: xong hôm nay - ${probe.reason}`);
+      return { ...skip(probe.reason, null), exhausted: true };
+    }
+    context.logger.info(`[${context.account.id}] ${task.id}: chưa sẵn sàng - ${probe.reason}`);
     return skip(probe.reason, probe.cooldownMs);
   }
 
   if (context.dryRun) {
-    const detail = `would run now (${probe.reason})`;
-    context.logger.info(`[${context.account.id}] ${task.id}: DRY RUN - ${detail}`);
+    const detail = `sẽ chạy ngay (${probe.reason})`;
+    context.logger.info(`[${context.account.id}] ${task.id}: CHẠY THỬ - ${detail}`);
     return skip(detail, probe.cooldownMs);
   }
 
@@ -123,7 +135,7 @@ export const runTaskOnce = async (options: RunOnceOptions): Promise<TaskResult> 
     result = await task.run(context);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    context.logger.error(`[${context.account.id}] ${task.id}: failed - ${detail}`);
+    context.logger.error(`[${context.account.id}] ${task.id}: thất bại - ${detail}`);
     result = {
       taskId: task.id,
       accountId: context.account.id,
@@ -139,10 +151,18 @@ export const runTaskOnce = async (options: RunOnceOptions): Promise<TaskResult> 
 
   const state = await store.record(context.account.id, task.id, result.outcome);
   context.logger.info(
-    `[${context.account.id}] ${task.id}: ${result.outcome} - ${result.detail} ` +
-      `(${String(state.runsToday)}/${String(limits.dailyLimit)} today)`,
+    `[${context.account.id}] ${task.id}: ${OUTCOME_VI[result.outcome]} - ${result.detail} ` +
+      `(${String(state.runsToday)}/${String(limits.dailyLimit)} hôm nay)`,
   );
   return result;
+};
+
+/** Outcome labels for the operator-facing log. */
+const OUTCOME_VI: Record<TaskResult["outcome"], string> = {
+  performed: "đã chạy",
+  skipped: "bỏ qua",
+  blocked: "bị chặn",
+  failed: "thất bại",
 };
 
 export const formatDuration = (ms: number): string => {

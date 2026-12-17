@@ -151,7 +151,7 @@ export class Orchestrator {
   public async addAccount(input: NewAccountInput): Promise<AccountView> {
     const account = await this.#writableStore().add(input);
     const runtime = this.#track(account);
-    this.#log("info", account.id, "Account added to the registry.");
+    this.#log("info", account.id, "Đã thêm vào danh sách tài khoản.");
     this.#emitState();
     return this.#view(runtime);
   }
@@ -162,7 +162,7 @@ export class Orchestrator {
     if (runtime.status !== "offline") await this.logout(accountId);
     await this.#writableStore().remove(accountId);
     this.#accounts.delete(accountId);
-    this.#log("info", accountId, "Account removed from the registry.");
+    this.#log("info", accountId, "Đã xoá khỏi danh sách tài khoản.");
     this.#emitState();
   }
 
@@ -219,7 +219,7 @@ export class Orchestrator {
 
     runtime.moving = true;
     this.#emitState();
-    this.#log("info", accountId, toVisible ? "Opening a window for this session…" : "Returning this session to the background…");
+    this.#log("info", accountId, toVisible ? "Đang mở cửa sổ cho phiên này…" : "Đang đưa phiên về chạy ngầm…");
 
     try {
       for (const taskId of wasRunning) this.stopTask(accountId, taskId);
@@ -256,7 +256,7 @@ export class Orchestrator {
       try {
         this.startTask(accountId, taskId);
       } catch (error) {
-        this.#log("warn", accountId, `Could not restart task "${taskId}": ${message(error)}`);
+        this.#log("warn", accountId, `Không bật lại được task: ${message(error)}`, taskId);
       }
     }
   }
@@ -268,7 +268,7 @@ export class Orchestrator {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     if (runtime.loops.size > 0) {
-      this.#log("warn", runtime.account.id, "A task did not stop in time; moving the session anyway.");
+      this.#log("warn", runtime.account.id, "Một task không dừng kịp; vẫn chuyển phiên.");
       runtime.loops.clear();
       runtime.stopping.clear();
     }
@@ -327,7 +327,9 @@ export class Orchestrator {
     const runtime = this.#require(accountId);
     this.#task(taskId);
     await this.#taskOptions.set(accountId, taskId, options);
-    this.#log("info", accountId, `Settings saved for task "${taskId}".`);
+    // New settings may well give it something to do again.
+    await this.#taskState.setExhausted(accountId, taskId, false);
+    this.#log("info", accountId, "Đã lưu thiết lập.", taskId);
     this.#emitState();
     return this.#view(runtime);
   }
@@ -347,7 +349,7 @@ export class Orchestrator {
     let starting = this.#starting.get(visible);
     if (starting === undefined) {
       starting = (async () => {
-        this.#log("info", null, visible ? "Opening a visible browser…" : "Starting the background browser…");
+        this.#log("info", null, visible ? "Đang mở trình duyệt hiện…" : "Đang khởi động trình duyệt ngầm…");
         const runtime = new PlaywrightBrowserRuntime(
           { ...this.#options.runtimeOptions, headless: !visible },
           this.#logger,
@@ -419,7 +421,7 @@ export class Orchestrator {
     runtime.status = "connecting";
     runtime.error = null;
     this.#emitState();
-    this.#log("info", accountId, "Signing in…");
+    this.#log("info", accountId, "Đang đăng nhập…");
 
     try {
       const manager = await this.#ensureManager(runtime.visible);
@@ -436,12 +438,12 @@ export class Orchestrator {
       runtime.resumedSession = entry.auth?.reusedSession ?? false;
       runtime.onlineSince = new Date().toISOString();
       runtime.status = "online";
-      this.#log("info", accountId, runtime.resumedSession ? "Resumed a saved session." : "Signed in.");
+      this.#log("info", accountId, runtime.resumedSession ? "Khôi phục phiên đã lưu." : "Đã đăng nhập.");
 
       // Get as far as the world view, but never force past a screen the
       // operator may want to handle themselves (character select, for example).
       const inWorld = await this.#options.adapter.ensureReady(entry.session).catch(() => false);
-      if (!inWorld) this.#log("warn", accountId, "Signed in but not in the world view - over to you.");
+      if (!inWorld) this.#log("warn", accountId, "Đã đăng nhập nhưng chưa vào thế giới — bấm Hiện phiên để thao tác.");
       await this.refresh(accountId);
       return this.#view(runtime);
     } catch (error) {
@@ -467,7 +469,7 @@ export class Orchestrator {
     runtime.onlineSince = null;
     runtime.error = null;
     runtime.visible = false;
-    this.#log("info", accountId, "Session closed.");
+    this.#log("info", accountId, "Đã đóng phiên.");
     this.#emitState();
     return this.#view(runtime);
   }
@@ -479,7 +481,7 @@ export class Orchestrator {
     try {
       runtime.game = await this.#options.adapter.summarise(runtime.session.session);
     } catch (error) {
-      this.#log("warn", accountId, `Could not read game status: ${message(error)}`);
+      this.#log("warn", accountId, `Không đọc được trạng thái game: ${message(error)}`);
       runtime.game = null;
     }
     this.#emitState();
@@ -503,7 +505,7 @@ export class Orchestrator {
       task,
       store: this.#taskState,
       limits,
-      logger: this.#scopedLogger(accountId),
+      logger: this.#scopedLogger(accountId, taskId),
       maxSleepMs: 30_000,
       onPass: (results) => {
         for (const result of results) runtime.lastResults.set(result.taskId, result);
@@ -512,13 +514,13 @@ export class Orchestrator {
       },
     });
     runtime.loops.set(taskId, loop);
-    this.#log("info", accountId, `Task "${task.displayName}" started.`);
+    this.#log("info", accountId, `Đã bật "${task.displayName}".`, taskId);
     this.#emitState();
 
     const context: TaskContext = {
       account: runtime.account,
       session,
-      logger: this.#scopedLogger(accountId),
+      logger: this.#scopedLogger(accountId, taskId),
       dryRun: false,
       options: this.#taskOptions.get(accountId, taskId),
     };
@@ -527,12 +529,12 @@ export class Orchestrator {
     void loop
       .run([context])
       .catch((error: unknown) => {
-        this.#log("error", accountId, `Task "${taskId}" crashed: ${message(error)}`);
+        this.#log("error", accountId, `Lỗi: ${message(error)}`, taskId);
       })
       .finally(() => {
         runtime.loops.delete(taskId);
         runtime.stopping.delete(taskId);
-        this.#log("info", accountId, `Task "${taskId}" stopped.`);
+        this.#log("info", accountId, "Đã dừng.", taskId);
         this.#emitState();
       });
 
@@ -545,7 +547,7 @@ export class Orchestrator {
     if (loop === undefined) return this.#view(runtime);
     runtime.stopping.add(taskId);
     loop.stop("stopped from the control panel");
-    this.#log("info", accountId, `Stopping task "${taskId}"…`);
+    this.#log("info", accountId, "Đang dừng…", taskId);
     this.#emitState();
     return this.#view(runtime);
   }
@@ -600,6 +602,7 @@ export class Orchestrator {
       lastOutcome: state.lastOutcome,
       lastDetail: result?.detail ?? null,
       lastRunAt: state.lastRunAt,
+      exhausted: state.exhausted,
       nextEligibleAt:
         decision.allowed || decision.retryInMs === null
           ? null
@@ -635,21 +638,28 @@ export class Orchestrator {
     }
   }
 
-  #log(level: LogLevel, accountId: string | null, text: string): void {
-    const entry: LogEntry = { at: new Date().toISOString(), level, accountId, message: text };
+  #log(level: LogLevel, accountId: string | null, text: string, taskId: string | null = null): void {
+    const entry: LogEntry = { at: new Date().toISOString(), level, accountId, taskId, message: text };
     this.#logBuffer.push(entry);
     const limit = this.#options.logBufferSize ?? 200;
     while (this.#logBuffer.length > limit) this.#logBuffer.shift();
     this.#emit({ type: "log", entry });
   }
 
-  /** Mirrors a task's own logging into the UI stream. */
-  #scopedLogger(accountId: string): Logger {
-    const prefix = `[${accountId}] `;
+  /**
+   * Mirrors a task's own logging into the UI stream, tagged with both ids.
+   *
+   * Tasks and the runner prefix their lines with the account and task names;
+   * the UI shows those as columns, so the prefixes are stripped rather than
+   * printed twice.
+   */
+  #scopedLogger(accountId: string, taskId: string | null = null): Logger {
+    const accountPrefix = `[${accountId}] `;
+    const taskPrefix = taskId === null ? null : `${taskId}: `;
     const forward = (level: LogLevel) => (text: string): void => {
-      // Tasks prefix their own lines with the account id; the UI already shows
-      // it in a column, so strip the duplicate rather than print it twice.
-      this.#log(level, accountId, text.startsWith(prefix) ? text.slice(prefix.length) : text);
+      let message = text.startsWith(accountPrefix) ? text.slice(accountPrefix.length) : text;
+      if (taskPrefix !== null && message.startsWith(taskPrefix)) message = message.slice(taskPrefix.length);
+      this.#log(level, accountId, message, taskId);
     };
     return {
       debug: forward("debug"),

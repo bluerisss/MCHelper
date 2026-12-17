@@ -97,6 +97,8 @@ export class DailyDungeonTask implements AutomationTask {
         usedToday: this.#totalRuns(context, selection.dungeons),
         limitToday: selection.dungeons.length * RUNS_PER_DUNGEON_PER_DAY,
         cooldownMs: null,
+        // Nothing resets before midnight, so there is no point waking again.
+        exhausted: true,
       };
     }
 

@@ -66,7 +66,7 @@ export class TaskLoop {
     const { task, store, limits, logger, maxPasses, maxSleepMs, onPass } = this.#options;
     const results: TaskResult[] = [];
     let passes = 0;
-    let stoppedBecause = "quota spent for every account";
+    let stoppedBecause = "mọi tài khoản đã hết lượt";
 
     for (;;) {
       if (this.#stopped) {
@@ -74,7 +74,7 @@ export class TaskLoop {
         break;
       }
       if (maxPasses !== null && passes >= maxPasses) {
-        stoppedBecause = `reached ${String(maxPasses)} pass(es)`;
+        stoppedBecause = `đã chạy đủ ${String(maxPasses)} lượt`;
         break;
       }
 
@@ -96,7 +96,7 @@ export class TaskLoop {
       if (sleepMs === null) break; // Every account is done for the day.
 
       const capped = Math.min(sleepMs, maxSleepMs);
-      logger.info(`Next check in ${formatDuration(capped)}`);
+      logger.info(`Kiểm tra lại sau ${formatDuration(capped)}`);
       await this.#sleep(capped);
     }
 
@@ -109,9 +109,9 @@ export class TaskLoop {
       stoppedBecause,
     };
     logger.info(
-      `Loop finished after ${String(summary.passes)} pass(es): ` +
-        `${String(summary.performed)} performed, ${String(summary.skipped)} skipped, ` +
-        `${String(summary.failed)} failed - ${summary.stoppedBecause}`,
+      `Kết thúc sau ${String(summary.passes)} lượt: ` +
+        `${String(summary.performed)} đã chạy, ${String(summary.skipped)} bỏ qua, ` +
+        `${String(summary.failed)} thất bại - ${summary.stoppedBecause}`,
     );
     return summary;
   }
@@ -125,6 +125,13 @@ export class TaskLoop {
     let soonest: number | null = null;
 
     for (const context of contexts) {
+      // A task that reported itself finished is done regardless of what the
+      // local quota says - its real limit lives somewhere the gate cannot see.
+      const reportedDone = passResults.find(
+        (result) => result.accountId === context.account.id && result.exhausted === true,
+      );
+      if (reportedDone !== undefined) continue;
+
       const decision = gate(store.get(context.account.id, task.id), limits);
       if (decision.allowed) {
         // Something could run now but did not - respect the game's cooldown.

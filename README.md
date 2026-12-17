@@ -33,6 +33,14 @@ open. **Ẩn phiên** sends it back to the background.
 The window is the real session, not a stream, so you can click in it while a
 task is running.
 
+The panel lists **one row per account** with a chip per task
+(`Đấu pet 7/20`), so many accounts stay scannable. Expanding a row shows its
+tasks and **that account's own log**, which can be narrowed to a single task.
+
+A task with nothing left to do today stops itself and is tagged
+**xong hôm nay**; it becomes runnable again at midnight, or as soon as its
+settings change.
+
 Accounts can be added and removed from the panel; it writes `accounts.json`
 directly (mode `0600`).
 

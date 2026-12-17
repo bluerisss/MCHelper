@@ -188,10 +188,9 @@ dungeon can actually do:
 
 ## Tests
 
-**401 passing**, all offline: 298 in the fast suite (~5s, `pnpm test`) and 103
+**411 passing**, all offline: 306 in the fast suite (~5s, `pnpm test`) and 105
 in `*.slow.test.ts`, which drive whole game flows through a browser and run on
-`pnpm test:all`. Phase 5 added 55, 48 of them in
-`tests/integration/dungeon.slow.test.ts`.
+`pnpm test:all`.
 
 `tests/fixtures/dungeon-page.html` reproduces the whole flow offline -
 board, travel, the two-press quest cycle with its three-ticket cap, paginated

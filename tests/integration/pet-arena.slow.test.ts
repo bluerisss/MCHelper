@@ -210,11 +210,21 @@ describe("PetArenaTask", () => {
     expect(probe.cooldownMs).toBe(300_000);
   });
 
-  it("refuses when the game says the allowance is spent", async () => {
+  it("refuses when the game says the allowance is spent, and calls it final", async () => {
     await session.navigate(fixtures.url("/arena-page.html?attempts=20&limit=20&cooldown=00:00"));
     const probe = await new PetArenaTask({ adapter }).probe(context());
     expect(probe.ready).toBe(false);
-    expect(probe.reason).toContain("allowance spent");
+    expect(probe.reason).toContain("hết lượt");
+    // Not a cooldown: waiting will not help before midnight.
+    expect(probe.exhausted).toBe(true);
+  });
+
+  it("treats a live cooldown as temporary, not as finished", async () => {
+    await session.navigate(fixtures.url("/arena-page.html?cooldown=05:00"));
+    const probe = await new PetArenaTask({ adapter }).probe(context());
+    expect(probe.ready).toBe(false);
+    expect(probe.exhausted).toBeUndefined();
+    expect(probe.cooldownMs).toBe(300_000);
   });
 
   it("performs one challenge and confirms the counter moved", async () => {

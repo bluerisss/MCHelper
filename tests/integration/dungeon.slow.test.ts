@@ -526,7 +526,7 @@ describe("DailyDungeonTask", () => {
     expect((await probe()).started.filter((name) => name === "Mê Huyễn Động")).toHaveLength(1);
   });
 
-  it("stops at the per-dungeon daily cap", async () => {
+  it("stops at the per-dungeon daily cap, and reports it as final", async () => {
     const store = await freshStore();
     const task = new DailyDungeonTask({ adapter, stateStore: store });
     for (let run = 0; run < RUNS_PER_DUNGEON_PER_DAY; run += 1) {
@@ -535,6 +535,21 @@ describe("DailyDungeonTask", () => {
     const result = await task.probe(context(["Mê Huyễn Động"]));
     expect(result.ready).toBe(false);
     expect(result.reason).toContain("đủ");
+    // The scheduler's own quota is nowhere near spent, so without this the
+    // loop would keep waking until midnight.
+    expect(result.exhausted).toBe(true);
+  });
+
+  it("treats a dungeon mid-run as temporary, not as finished", async () => {
+    await setTickets("Mê Huyễn Động", TICKETS_PER_DUNGEON);
+    const store = await freshStore();
+    const task = new DailyDungeonTask({ adapter, stateStore: store });
+    await task.run(context(["Mê Huyễn Động"]));
+
+    const probeResult = await task.probe(context(["Mê Huyễn Động"]));
+    expect(probeResult.ready).toBe(false);
+    expect(probeResult.exhausted).toBeUndefined();
+    expect(probeResult.cooldownMs).toBeGreaterThan(0);
   });
 
   it("never acts in dry-run mode", async () => {

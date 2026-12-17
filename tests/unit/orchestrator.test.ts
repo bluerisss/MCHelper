@@ -172,6 +172,7 @@ describe("initial state", () => {
       taskId: "demo",
       running: false,
       stopping: false,
+      exhausted: false,
       runsToday: 0,
       dailyLimit: 2,
     });
@@ -354,6 +355,42 @@ describe("reveal and hide", () => {
     await orchestrator.init();
     expect(orchestrator.state().canReveal).toBe(false);
     await expect(orchestrator.reveal("a")).rejects.toThrowError(/without a display/);
+  });
+});
+
+describe("finished-for-today flag", () => {
+  const withFileStores = async (): Promise<{ orchestrator: Orchestrator; state: FileTaskStateStore }> => {
+    const state = new FileTaskStateStore(join(stateDir, `st-${String(Math.random())}.json`));
+    const options = new FileTaskOptionsStore(join(stateDir, `op-${String(Math.random())}.json`));
+    const orchestrator = new Orchestrator({
+      gameId: "fake-game",
+      store,
+      adapter: makeAdapter() as never,
+      tasks: [makeTask()],
+      runtimeOptions,
+      taskState: state,
+      taskOptions: options,
+      logger: silentLogger,
+    });
+    await orchestrator.init();
+    return { orchestrator, state };
+  };
+
+  it("surfaces the flag on the task view", async () => {
+    const { orchestrator, state } = await withFileStores();
+    await state.setExhausted("a", "demo", true);
+    const task = orchestrator.state().accounts[0]!.tasks[0];
+    expect(task?.exhausted).toBe(true);
+  });
+
+  it("clears the flag when the task's settings change", async () => {
+    // New settings may well give it something to do again.
+    const { orchestrator, state } = await withFileStores();
+    await state.setExhausted("a", "demo", true);
+
+    await orchestrator.setTaskOptions("a", "demo", { dungeons: ["Mê Huyễn Động"] });
+    expect(state.get("a", "demo").exhausted).toBe(false);
+    expect(orchestrator.state().accounts[0]!.tasks[0]?.exhausted).toBe(false);
   });
 });
 

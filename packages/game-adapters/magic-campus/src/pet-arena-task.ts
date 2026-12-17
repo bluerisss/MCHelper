@@ -204,10 +204,12 @@ const evaluatePanel = (panel: ArenaPanelState): TaskProbe => {
   if (used !== null && limit !== null && used >= limit) {
     return {
       ready: false,
-      reason: `daily allowance spent (${String(used)}/${String(limit)}) per the game`,
+      reason: `game báo đã dùng hết lượt (${String(used)}/${String(limit)})`,
       usedToday: used,
       limitToday: limit,
       cooldownMs: null,
+      // The game's own counter is the authority here, so this is final.
+      exhausted: true,
     };
   }
   if (panel.opponents.length === 0) {

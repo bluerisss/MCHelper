@@ -22,6 +22,7 @@ const emptyState = (accountId: string, taskId: string, day: string): TaskState =
   lastRunAt: null,
   lastPerformedAt: null,
   lastOutcome: null,
+  exhausted: false,
   counters: {},
 });
 
@@ -65,8 +66,19 @@ export class FileTaskStateStore implements TaskStateStore {
     const today = localDay();
     const existing = this.#entries.get(key(accountId, taskId));
     if (existing === undefined || existing.day !== today) return emptyState(accountId, taskId, today);
-    // Tolerate state written before counters existed.
-    return existing.counters === undefined ? { ...existing, counters: {} } : existing;
+    // Tolerate state written before these fields existed.
+    return {
+      ...existing,
+      counters: existing.counters ?? {},
+      exhausted: existing.exhausted ?? false,
+    };
+  }
+
+  public async setExhausted(accountId: string, taskId: string, exhausted: boolean): Promise<TaskState> {
+    const next: TaskState = { ...this.get(accountId, taskId), exhausted };
+    this.#entries.set(key(accountId, taskId), next);
+    await this.#flush();
+    return next;
   }
 
   /** Increments a named sub-counter, creating it at zero first. */
@@ -93,6 +105,7 @@ export class FileTaskStateStore implements TaskStateStore {
       lastRunAt: now,
       lastPerformedAt: outcome === "performed" ? now : current.lastPerformedAt,
       lastOutcome: outcome,
+      exhausted: current.exhausted,
       counters: current.counters,
     };
     this.#entries.set(key(accountId, taskId), next);

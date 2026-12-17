@@ -20,6 +20,12 @@ export interface TaskView {
   readonly lastRunAt: string | null;
   /** When the local gate would next allow a run; null means "now". */
   readonly nextEligibleAt: string | null;
+  /**
+   * True when the task has reported it is finished until tomorrow. The panel
+   * tags it and disables its start button; it clears at midnight, or when
+   * its settings change.
+   */
+  readonly exhausted: boolean;
 }
 
 export interface AccountView {
@@ -55,6 +61,8 @@ export interface LogEntry {
   readonly level: LogLevel;
   /** Null for orchestrator-wide messages. */
   readonly accountId: string | null;
+  /** Null for messages that are not about one particular task. */
+  readonly taskId: string | null;
   readonly message: string;
 }
 

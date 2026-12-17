@@ -39,6 +39,7 @@ const state = (overrides: Partial<TaskState> = {}): TaskState => ({
   lastRunAt: null,
   lastPerformedAt: null,
   lastOutcome: null,
+  exhausted: false,
   counters: {},
   ...overrides,
 });
@@ -77,7 +78,7 @@ describe("gate", () => {
   it("blocks once the daily limit is reached", () => {
     const decision = gate(state({ runsToday: 20 }), limits);
     expect(decision.allowed).toBe(false);
-    expect(decision.reason).toContain("daily limit");
+    expect(decision.reason).toContain("đủ lượt");
     expect(decision.retryInMs).toBeNull();
   });
 
@@ -104,6 +105,15 @@ describe("gate", () => {
 
   it("ignores an unparseable timestamp rather than blocking forever", () => {
     expect(gate(state({ lastPerformedAt: "not-a-date" }), limits).allowed).toBe(true);
+  });
+
+  it("blocks a task that reported itself finished, with no retry", () => {
+    // A task's real limit can sit outside the gate's view, so this flag wins
+    // over the run count.
+    const decision = gate(state({ exhausted: true, runsToday: 0 }), limits);
+    expect(decision.allowed).toBe(false);
+    expect(decision.reason).toContain("xong hôm nay");
+    expect(decision.retryInMs).toBeNull();
   });
 });
 
@@ -214,6 +224,34 @@ describe("FileTaskStateStore", () => {
     expect(second.get("a", "t").runsToday).toBe(0);
   });
 
+  it("records and clears the finished-for-today flag", async () => {
+    expect(store.get("a", "t").exhausted).toBe(false);
+    await store.setExhausted("a", "t", true);
+    expect(store.get("a", "t").exhausted).toBe(true);
+    await store.setExhausted("a", "t", false);
+    expect(store.get("a", "t").exhausted).toBe(false);
+  });
+
+  it("keeps the finished flag across a reload, and drops it with the day", async () => {
+    const path = join(dir, "exhausted.json");
+    const first = new FileTaskStateStore(path);
+    await first.load();
+    await first.setExhausted("a", "t", true);
+
+    const second = new FileTaskStateStore(path);
+    await second.load();
+    expect(second.get("a", "t").exhausted).toBe(true);
+
+    const raw = JSON.parse(await readFile(path, "utf8")) as { entries: Record<string, TaskState> };
+    raw.entries["a::t"] = { ...raw.entries["a::t"]!, day: "2000-01-01" };
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path, JSON.stringify(raw), "utf8");
+
+    const third = new FileTaskStateStore(path);
+    await third.load();
+    expect(third.get("a", "t").exhausted).toBe(false);
+  });
+
   it("starts clean when the file is corrupt rather than failing the run", async () => {
     const path = join(dir, "corrupt.json");
     const { writeFile } = await import("node:fs/promises");
@@ -314,9 +352,24 @@ describe("runTaskOnce", () => {
     const task = makeTask({});
     const result = await runTaskOnce({ task, context: makeContext("a", true), store, limits });
     expect(result.outcome).toBe("skipped");
-    expect(result.detail).toContain("would run");
+    expect(result.detail).toContain("sẽ chạy ngay");
     expect(task.runCount).toBe(0);
     expect(store.get("a", "t").runsToday).toBe(0);
+  });
+
+  it("records a task that reports itself finished, and stops asking", async () => {
+    const task = makeTask({ probe: { ready: false, reason: "hết lượt", exhausted: true } });
+    const result = await runTaskOnce({ task, context: makeContext(), store, limits });
+
+    expect(result.outcome).toBe("skipped");
+    expect(result.exhausted).toBe(true);
+    expect(result.cooldownMs).toBeNull();
+    expect(store.get("a", "t").exhausted).toBe(true);
+
+    // The gate now short-circuits before the task is even probed.
+    const second = await runTaskOnce({ task, context: makeContext(), store, limits });
+    expect(second.detail).toContain("xong hôm nay");
+    expect(task.runCount).toBe(0);
   });
 
   it("turns a thrown probe into a failure instead of crashing", async () => {
@@ -351,7 +404,7 @@ describe("TaskLoop", () => {
     const summary = await loop.run([makeContext("a")]);
     expect(summary.performed).toBe(3);
     expect(task.runCount).toBe(3);
-    expect(summary.stoppedBecause).toContain("quota");
+    expect(summary.stoppedBecause).toContain("hết lượt");
   });
 
   it("honours maxPasses", async () => {
@@ -386,6 +439,29 @@ describe("TaskLoop", () => {
     const summary = await loop.run([makeContext("a")]);
     expect(summary.stoppedBecause).toBe("interrupted by operator");
     expect(summary.performed).toBe(1);
+  });
+
+  it("ends as soon as a task reports it is finished for the day", async () => {
+    const store = await freshStore();
+    const task = makeTask({ probe: { ready: false, reason: "hết lượt", exhausted: true } });
+    const loop = new TaskLoop({ task, store, limits, logger: silentLogger, maxSleepMs: 5 });
+
+    const summary = await loop.run([makeContext("a")]);
+    // One pass, then out - not maxPasses, and no sleeping until midnight.
+    expect(summary.passes).toBe(1);
+    expect(summary.performed).toBe(0);
+    expect(task.runCount).toBe(0);
+  });
+
+  it("keeps serving accounts that are not finished", async () => {
+    const store = await freshStore();
+    await store.setExhausted("a", "t", true);
+    const task = makeTask({});
+    const loop = new TaskLoop({ task, store, limits, logger: silentLogger, maxPasses: 1, maxSleepMs: 5 });
+
+    const summary = await loop.run([makeContext("a"), makeContext("b")]);
+    expect(summary.results.find((result) => result.accountId === "a")?.outcome).toBe("skipped");
+    expect(summary.results.find((result) => result.accountId === "b")?.outcome).toBe("performed");
   });
 
   it("does not spin when the task is never ready", async () => {

@@ -18,77 +18,102 @@
       </div>
       <div class="topbar-meta">
         <span class="chip" id="browser-mode">—</span>
-        <span class="chip" id="online-count">0 online</span>
+        <span class="chip" id="online-count">0 đang chạy</span>
+        <button type="button" class="btn btn-sm" id="add-account" hidden>+ Thêm tài khoản</button>
         <span class="chip chip-link" id="connection" data-state="connecting">đang kết nối…</span>
       </div>
     </header>
 
     <main>
-      <section aria-labelledby="accounts-heading">
-        <div class="section-head">
-          <h2 id="accounts-heading" class="section-heading">Tài khoản</h2>
-          <button type="button" class="btn btn-sm" id="add-account">+ Thêm tài khoản</button>
-        </div>
-        <div class="accounts" id="accounts"></div>
-        <p class="empty" id="accounts-empty" hidden>
-          Chưa có tài khoản nào. Sao chép <code>accounts.example.json</code> thành
-          <code>accounts.json</code> rồi thêm tài khoản của bạn.
-        </p>
-      </section>
-
-      <section class="log-section" aria-labelledby="log-heading">
-        <div class="log-head">
-          <h2 id="log-heading" class="section-heading">Nhật ký</h2>
-          <div class="log-actions">
-            <label class="toggle">
-              <input type="checkbox" id="autoscroll" checked />
-              <span>Tự cuộn</span>
-            </label>
-            <button type="button" class="btn btn-ghost btn-sm" id="clear-log">Xoá</button>
-          </div>
-        </div>
-        <ol class="log" id="log" aria-live="polite"></ol>
-      </section>
+      <div class="rows" id="accounts" role="list"></div>
+      <p class="empty" id="accounts-empty" hidden>
+        Chưa có tài khoản nào. Bấm <strong>+ Thêm tài khoản</strong>, hoặc sao chép
+        <code>accounts.example.json</code> thành <code>accounts.json</code>.
+      </p>
     </main>
 
+    <!-- One row per account; the detail panel opens underneath it. -->
     <template id="account-template">
-      <article class="card" data-account>
-        <header class="card-head">
-          <span class="dot" data-dot></span>
-          <div class="card-title">
-            <h3 data-label></h3>
-            <p class="muted" data-subtitle></p>
-          </div>
-          <span class="status-tag" data-status></span>
-        </header>
+      <article class="acct" data-account role="listitem">
+        <div class="acct-row">
+          <button type="button" class="acct-toggle" data-action="expand" aria-expanded="false">
+            <span class="caret" aria-hidden="true">▸</span>
+            <span class="dot" data-dot></span>
+            <span class="acct-name">
+              <span data-label></span>
+              <span class="acct-sub muted" data-subtitle></span>
+            </span>
+          </button>
+
+          <span class="acct-where muted" data-where></span>
+          <span class="task-chips" data-chips></span>
+
+          <span class="acct-actions">
+            <button type="button" class="btn btn-sm btn-primary" data-action="login">Đăng nhập</button>
+            <button type="button" class="btn btn-sm btn-accent" data-action="reveal" hidden>Hiện phiên</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="more" aria-label="Thêm" title="Thêm">⋯</button>
+          </span>
+        </div>
 
         <p class="error" data-error hidden></p>
 
-        <dl class="facts" data-facts hidden></dl>
+        <div class="acct-detail" data-detail hidden>
+          <div class="panes">
+            <section class="pane pane-tasks">
+              <h3 class="pane-title">Task</h3>
+              <div class="tasks" data-tasks></div>
+              <dl class="facts" data-facts hidden></dl>
+            </section>
 
-        <div class="tasks" data-tasks></div>
+            <section class="pane pane-log">
+              <div class="pane-head">
+                <h3 class="pane-title">Nhật ký <span class="muted" data-log-scope></span></h3>
+                <button type="button" class="btn btn-xs btn-ghost" data-action="log-all" hidden>Tất cả task</button>
+              </div>
+              <ol class="log" data-log aria-live="polite"></ol>
+            </section>
+          </div>
 
-        <footer class="card-actions">
-          <button type="button" class="btn btn-primary" data-action="login">Đăng nhập</button>
-          <button type="button" class="btn btn-accent" data-action="reveal" hidden
-                  title="Mở cửa sổ game cho phiên này, hoặc đưa lên trước nếu đã mở">
-            Hiện phiên
-          </button>
-          <button type="button" class="btn btn-ghost" data-action="hide" hidden
-                  title="Đóng cửa sổ, phiên tiếp tục chạy ngầm">
-            Ẩn phiên
-          </button>
-          <button type="button" class="btn" data-action="logout" hidden>Đóng phiên</button>
-          <button type="button" class="btn btn-ghost" data-action="refresh" hidden>Làm mới</button>
-          <button type="button" class="btn btn-ghost btn-danger btn-sm" data-action="remove" title="Xoá khỏi registry">
-            Xoá
-          </button>
-        </footer>
+          <div class="detail-actions">
+            <button type="button" class="btn btn-sm" data-action="logout" hidden>Đóng phiên</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="hide" hidden>Ẩn phiên</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="refresh" hidden>Làm mới</button>
+            <button type="button" class="btn btn-sm btn-ghost btn-danger" data-action="remove" hidden>Xoá tài khoản</button>
+          </div>
+        </div>
       </article>
     </template>
 
+    <template id="task-template">
+      <div class="task" data-task>
+        <div class="task-row">
+          <button type="button" class="task-pick" data-action="pick-task" title="Xem nhật ký của task này">
+            <span class="task-dot" data-task-dot></span>
+            <span class="task-name" data-name></span>
+            <span class="task-tag" data-tag hidden></span>
+          </button>
+          <span class="quota" data-quota></span>
+          <span class="task-buttons">
+            <button type="button" class="btn btn-xs btn-ghost" data-action="toggle-choices" hidden title="Chọn mục">⚙</button>
+            <button type="button" class="btn btn-xs" data-action="toggle-task">Chạy</button>
+          </span>
+        </div>
+        <p class="task-meta muted" data-meta></p>
+
+        <div class="choices" data-choices hidden>
+          <p class="choices-hint muted" data-choices-hint>Đang đọc từ game…</p>
+          <div class="choice-list" data-choice-list></div>
+          <div class="choices-actions">
+            <button type="button" class="btn btn-xs btn-ghost" data-action="choices-all">Chọn tất cả</button>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="choices-none">Bỏ chọn</button>
+            <button type="button" class="btn btn-xs btn-primary" data-action="choices-save">Lưu</button>
+          </div>
+        </div>
+      </div>
+    </template>
+
     <dialog id="add-dialog" class="dialog">
-      <form method="dialog" id="add-form">
+      <form id="add-form">
         <h2>Thêm tài khoản</h2>
         <p class="dialog-note">
           Lưu vào <code>accounts.json</code> trên máy bạn (quyền 600). Chỉ thêm tài khoản bạn sở hữu.
@@ -123,32 +148,6 @@
         </div>
       </form>
     </dialog>
-
-    <template id="task-template">
-      <div class="task" data-task>
-        <div class="task-row">
-          <div class="task-info">
-            <span class="task-name" data-name></span>
-            <span class="task-meta muted" data-meta></span>
-          </div>
-          <div class="task-right">
-            <button type="button" class="btn btn-ghost btn-xs" data-action="toggle-choices" hidden
-                    title="Chọn mục cho task này">⚙</button>
-            <span class="quota" data-quota></span>
-            <button type="button" class="btn btn-sm" data-action="toggle-task">Chạy</button>
-          </div>
-        </div>
-        <div class="choices" data-choices hidden>
-          <p class="choices-hint muted" data-choices-hint>Đang đọc từ game…</p>
-          <div class="choice-list" data-choice-list></div>
-          <div class="choices-actions">
-            <button type="button" class="btn btn-xs btn-ghost" data-action="choices-all">Chọn tất cả</button>
-            <button type="button" class="btn btn-xs btn-ghost" data-action="choices-none">Bỏ chọn</button>
-            <button type="button" class="btn btn-xs btn-primary" data-action="choices-save">Lưu</button>
-          </div>
-        </div>
-      </div>
-    </template>
 
     <script src="app.js" type="module"></script>
   </body>

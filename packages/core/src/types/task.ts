@@ -69,6 +69,16 @@ export interface TaskProbe {
   readonly limitToday: number | null;
   /** Milliseconds until the game would allow the next run, when observable. */
   readonly cooldownMs: number | null;
+  /**
+   * True when nothing more will become available today, whatever the clock
+   * does - the daily allowance is spent, not merely on cooldown.
+   *
+   * A task's own limit is not always its runner's: the dungeon sweep is
+   * capped per dungeon, so its scheduler quota can be nowhere near spent
+   * while there is genuinely nothing left to do. Without this the loop would
+   * keep waking every few minutes until midnight.
+   */
+  readonly exhausted?: boolean;
 }
 
 export type TaskOutcome = "performed" | "skipped" | "blocked" | "failed";
@@ -84,6 +94,8 @@ export interface TaskResult {
   readonly before: Record<string, string> | null;
   readonly after: Record<string, string> | null;
   readonly cooldownMs: number | null;
+  /** Mirrors `TaskProbe.exhausted`, so the runner can stop the loop. */
+  readonly exhausted?: boolean;
 }
 
 /** Per-account, per-task bookkeeping that survives restarts. */
@@ -102,6 +114,12 @@ export interface TaskState {
   readonly lastPerformedAt: string | null;
   readonly lastOutcome: TaskOutcome | null;
   /**
+   * True once the task has reported it is done for the day. Resets with the
+   * day alongside the counters, and is cleared when its settings change -
+   * ticking another dungeon should make it runnable again.
+   */
+  readonly exhausted: boolean;
+  /**
    * Named sub-counters that reset with the day alongside `runsToday`.
    *
    * A task whose limit is per-item rather than per-run needs these: the pet
@@ -116,4 +134,6 @@ export interface TaskStateStore {
   record(accountId: string, taskId: string, outcome: TaskOutcome): Promise<TaskState>;
   /** Increments one named sub-counter. */
   bump(accountId: string, taskId: string, counter: string, by?: number): Promise<TaskState>;
+  /** Flags the task as finished for today, or clears that flag. */
+  setExhausted(accountId: string, taskId: string, exhausted: boolean): Promise<TaskState>;
 }

@@ -67,7 +67,60 @@ pnpm ui --headless           # no game windows (server box)
 pnpm ui --strategy=lowest-win-rate
 ```
 
-Then open the URL it prints. Per account the panel gives you:
+### Layout
+
+**One row per account.** With ten accounts and several tasks each, a grid of
+cards stops being scannable - the eye has to hunt for the one that needs
+attention. A row puts the same facts on a single line:
+
+```text
+▸ ● Redduss · LV70     Tiên Lạp Thành    [Đấu pet 7/20] [Phụ bản 8/60]   [Hiện phiên] [⋯]
+     namdongngac3·S1
+```
+
+The task chips carry the per-task state (green = running, dimmed = out of
+runs today, red = last run failed) and `runsToday/dailyLimit`, so a glance
+down the column answers "is anything stuck?" without expanding anything.
+
+Clicking a row - or a chip - opens a detail panel with two panes: the tasks on
+the left, that account's log on the right.
+
+### Finished for today
+
+A task that has nothing left to do until midnight **stops its own loop** and is
+tagged, rather than waking every few minutes to find the same answer:
+
+```text
+Phụ bản hằng ngày  [xong hôm nay]  4/60
+đã xong, mai chạy lại — 1 mục đã chọn — đã chạy đủ 3 lần cho mọi phụ bản đã chọn
+```
+
+Its chip in the row shows `✓` instead of a count, and the start button is
+disabled.
+
+This needs a signal of its own because **a task's real limit is often not the
+one the scheduler counts**. The dungeon sweep is capped at three runs *per
+dungeon*; its scheduler quota of 60 sweeps can be nowhere near spent while
+there is genuinely nothing left to start. `TaskProbe.exhausted` is how a task
+says so, `TaskState.exhausted` persists it, and `gate()` then short-circuits
+before the task is even probed again.
+
+The flag resets with the day, and is cleared when the task's settings change -
+ticking another dungeon should make it runnable again.
+
+### Scoping the log
+
+Logs are tagged with both `accountId` and `taskId`, so each account shows only
+its own and can narrow to one task. Clicking a task in the detail pane (or its
+chip in the row) filters the log to it; clicking again, or **Tất cả task**,
+clears the filter.
+
+The split is kept client-side: the server streams one flat list, and bucketing
+it in the browser means switching filters is instant and needs no round trip.
+The log auto-scrolls only when it is already at the bottom, so reading back
+through history is not yanked away by the next line.
+
+### Per account
 
 | | |
 | --- | --- |
@@ -232,6 +285,8 @@ out - deleting an account you are signed into is not something to offer anyway.
   shut down when the last window is hidden.
 - Task overrides (`dailyLimit`, `intervalMinutes`) are accepted by the API but
   have no UI control yet.
+- The log buffer is per browser session: reloading the page starts from the
+  server's recent-log buffer, not full history. Nothing is written to disk.
 - No editing an existing account - remove and re-add instead.
 - Enabling/disabling an account is in the data model but has no UI control.
 - One game. `MagicCampusAdapter` is wired in `main.ts`; a second game means a

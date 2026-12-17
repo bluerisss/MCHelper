@@ -5,6 +5,7 @@ export type * from "./types/browser";
 export type * from "./types/game";
 export type * from "./types/account";
 export type * from "./types/ui";
+export type * from "./types/task";
 
 export { emptyDiagnostics } from "./types/diagnostics";
 export { redactSecrets, redactUrl, sanitizeText, truncate } from "./redact";

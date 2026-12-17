@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Pet Arena</title>
+    <style>
+      body { margin: 0; }
+      #game { position: fixed; inset: 0; }
+      #stage-frame { position: fixed; inset: 0; pointer-events: none; }
+      #stage { position: absolute; inset: 0; pointer-events: none; }
+      #stage > * { position: absolute; pointer-events: auto; }
+      .hud-userbar { left: 1135px; top: 795px; width: 200px; height: 40px; }
+      .hud-minimap { right: 0; top: 0; width: 220px; height: 300px; }
+      .hud-fun { position: absolute; left: 20px; top: 60px; }
+      .hud-red-btn { display: inline-block; width: 58px; height: 48px; }
+      /* The panel mirrors the live one: absolutely-positioned label/value pairs
+         and a flat grid of cells with no row elements. */
+      .pbt-win { left: 450px; top: 200px; width: 700px; height: 430px; background: #123; }
+      .pbt-win .mc-close { position: absolute; right: 0; top: -10px; width: 32px; height: 40px; }
+      .pbt-area { position: absolute; }
+      .pbt-text { position: absolute; height: 18px; }
+      .pbt-grid { position: absolute; left: 300px; top: 100px; width: 380px; height: 100px; overflow-y: auto; }
+      .pbt-grid > * { position: absolute; height: 16px; }
+      .pbt-log { position: absolute; left: 20px; top: 300px; width: 260px; }
+    </style>
+  </head>
+  <body>
+    <div id="game"><canvas width="1600" height="900" style="width:1600px;height:900px"></canvas></div>
+    <div id="stage-frame">
+      <div id="stage">
+        <div class="hud-userbar"><div class="hud-auto">Auto tắt</div></div>
+        <div class="hud-minimap">
+          <div class="skin"><div class="hud-strip-text">Điêu Linh Thôn 33,110</div></div>
+          <div class="hud-fun"><div class="hud-red-btn">Đấu Pet</div></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      document.querySelector("#game canvas").getContext("webgl2");
+
+      // Panel state the fixture can be driven into, via ?attempts= & ?cooldown=
+      const params = new URLSearchParams(location.search);
+      let used = Number(params.get("attempts") ?? 1);
+      const limit = Number(params.get("limit") ?? 20);
+      let cooldown = params.get("cooldown") ?? "00:00";
+      let points = 506;
+      const log = ["Khiêu chiến Acala thất bại, nhận 3 điểm"];
+
+      // Four named rows plus filler, so most of the ladder is scrolled out of
+      // sight exactly as it is in the live client (~50 teams in a short box).
+      const OPPONENTS = [
+        { rank: 1, team: "pokez", owner: "[60]Meizz", rate: 84 },
+        { rank: 2, team: "DynamicDuo", owner: "[70]Younjung", rate: 88 },
+        { rank: 3, team: "ChạyNgayĐi", owner: "[50]TiểuNhị", rate: 24 },
+        ...Array.from({ length: 26 }, (_u, i) => ({
+          rank: 4 + i, team: "filler" + i, owner: "[50]Filler" + i, rate: 50 + (i % 40),
+        })),
+        { rank: 30, team: "tt", owner: "[60]Ariess", rate: 26 },
+      ];
+
+      const row = (y, cells) =>
+        cells.map((c, i) => `<div style="left:${i * 80}px; top:${y}px; width:76px">${c}</div>`).join("");
+
+      function render() {
+        const win = document.querySelector(".pbt-win");
+        if (!win) return;
+        win.querySelector(".pbt-area").innerHTML =
+          `<div class="pbt-text pbt-big" style="left:10px;top:10px">Hạng h.tại của bạn:237</div>` +
+          `<div class="pbt-text" style="left:10px;top:40px">Số lần khiêu chiến:</div>` +
+          `<div class="pbt-text pbt-val" style="left:160px;top:40px">${used}/${limit}</div>` +
+          `<div class="pbt-text" style="left:10px;top:66px">T.gian chờ k.chiến:</div>` +
+          `<div class="pbt-text pbt-val" style="left:160px;top:66px">${cooldown}</div>` +
+          `<div class="pbt-text" style="left:10px;top:92px">Điểm hiện tại：</div>` +
+          `<div class="pbt-text pbt-val" style="left:160px;top:92px">${points}</div>`;
+
+        const grid = win.querySelector(".pbt-grid");
+        const scrollTop = grid.scrollTop;
+        grid.innerHTML =
+          row(0, ["Hạng", "Tên đội", "Tên chủ nhân", "Tỷ lệ thắng", "Thao tác"]) +
+          OPPONENTS.map((o, i) =>
+            row(20 + i * 20, [o.rank, o.team, o.owner, o.rate + "%",
+              `<button class="pbt-fight" data-owner="${o.owner}">Khiêu chiến</button>`])
+          ).join("") +
+          `<div style="left:0;top:${20 + OPPONENTS.length * 20}px;width:1px;height:1px"></div>`;
+        grid.scrollTop = scrollTop;
+
+        win.querySelector(".pbt-log").innerText = log.join("\n");
+
+        win.querySelectorAll(".pbt-fight").forEach((b) =>
+          b.addEventListener("click", () => {
+            if (cooldown !== "00:00" || used >= limit) return;
+            used += 1; points += 3; cooldown = "09:59";
+            log.unshift(`Khiêu chiến ${b.dataset.owner} thất bại, nhận 3 điểm`);
+            window.__fixtureFights = (window.__fixtureFights ?? []).concat(b.dataset.owner);
+            render();
+          })
+        );
+      }
+
+      document.querySelector(".hud-red-btn").addEventListener("click", () => {
+        if (document.querySelector(".pbt-win")) return;
+        const win = document.createElement("div");
+        win.className = "mc-win pfw-win pbt-win";
+        win.innerHTML =
+          '<div class="mc-title"><div class="mc-title-text">Đấu pet</div></div>' +
+          '<button class="mc-close">×</button>' +
+          '<div class="mc-body"><div class="mc-box pbt-area"></div>' +
+          '<div class="pbt-grid"></div><div class="pbt-log mc-scroll"></div></div>';
+        document.getElementById("stage").appendChild(win);
+        win.querySelector(".mc-close").addEventListener("click", () => win.remove());
+        render();
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "@gamepilot/scheduler",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Unattended task scheduling with per-account quotas and pacing.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gamepilot/core": "workspace:*"
+  }
+}

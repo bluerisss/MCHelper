@@ -90,3 +90,38 @@ export interface DiscoveryResult {
   readonly screenshots: readonly ScreenshotResult[];
   readonly authenticated: boolean;
 }
+
+/**
+ * Compact, display-ready view of a session for a control UI.
+ *
+ * Deliberately stringly-typed and small: `GameObservation` carries canvas
+ * geometry and diagnostics that a status panel has no use for, and every game
+ * describes its characters differently. `extra` is the escape hatch each
+ * adapter fills with whatever its players actually want to see.
+ */
+export interface GameStatusSummary {
+  readonly inWorld: boolean;
+  readonly characterName: string | null;
+  readonly level: number | null;
+  readonly location: string | null;
+  /** Label -> value pairs rendered as-is, e.g. `{ "Pet": "Nấm Điện LV69" }`. */
+  readonly extra: Record<string, string>;
+  /** Blocking dialogs currently covering the view. */
+  readonly openWindows: readonly string[];
+}
+
+/** An adapter that can describe a live session for a control UI. */
+export interface GameStatusProvider {
+  summarise(session: BrowserSession): Promise<GameStatusSummary>;
+}
+
+/**
+ * An adapter that can drive a fresh session to the point where tasks can run.
+ *
+ * Returning `false` is not an error: some steps legitimately need the operator
+ * (picking a character, acknowledging a notice), and a control panel should
+ * hand the window over rather than guess.
+ */
+export interface GameSessionPreparer {
+  ensureReady(session: BrowserSession): Promise<boolean>;
+}

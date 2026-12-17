@@ -172,6 +172,14 @@ describe("dismissModals", () => {
     await adapter.dismissModals(session);
     expect(await adapter.dismissModals(session)).toEqual([]);
   });
+
+  it("leaves a window the caller asked to keep", async () => {
+    // Every game panel is a .mc-win, so without `keep` this would close the
+    // very panel a task had just opened and then reopen it on the next pass.
+    const dismissed = await adapter.dismissModals(session, { keep: ".act-win" });
+    expect(dismissed).toEqual([]);
+    expect((await readHud(session)).openWindows).toHaveLength(1);
+  });
 });
 
 describe("planElementClick", () => {

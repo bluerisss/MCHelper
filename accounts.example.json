@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy to accounts.json (gitignored) and fill in. Only accounts you own and have authorised for automation.",
+  "$comment": "Copy to accounts.json (gitignored, chmod 600) and fill in. Only accounts you own and have authorised for automation. Up to 10 run at once; budget ~150-250 MB of Chromium per account.",
   "accounts": [
     {
       "id": "main",
@@ -13,9 +13,17 @@
       "id": "alt1",
       "label": "Alt 1",
       "server": "S1",
-      "enabled": false,
+      "enabled": true,
       "username": "another-username",
       "password": "another-password"
+    },
+    {
+      "id": "alt2",
+      "label": "Alt 2 (parked)",
+      "server": "S1",
+      "enabled": false,
+      "username": "third-username",
+      "password": "third-password"
     }
   ]
 }

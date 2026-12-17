@@ -9,6 +9,9 @@ import type {
   AuthOutcome,
   BrowserSession,
   GameAuthenticator,
+  GameSessionPreparer,
+  GameStatusProvider,
+  GameStatusSummary,
   Size,
   UiElementInfo,
   Credentials,
@@ -70,7 +73,9 @@ export interface LoginResult {
  * operator owns, and describe what is observable. No farming, no quests, no
  * gameplay automation, and nothing that touches access controls.
  */
-export class MagicCampusAdapter implements GameAdapter, GameAuthenticator {
+export class MagicCampusAdapter
+  implements GameAdapter, GameAuthenticator, GameStatusProvider, GameSessionPreparer
+{
   public readonly metadata: GameMetadata;
 
   readonly #clientUrl: string;
@@ -385,8 +390,36 @@ export class MagicCampusAdapter implements GameAdapter, GameAuthenticator {
     return world !== null;
   }
 
+  /**
+   * `GameSessionPreparer`: for Magic Campus, "ready" means standing in the
+   * world with the HUD up.
+   */
+  public async ensureReady(session: BrowserSession): Promise<boolean> {
+    return await this.ensureWorld(session);
+  }
+
   public async readHud(session: BrowserSession): Promise<HudSnapshot> {
     return await readHud(session);
+  }
+
+  /** Compact status for a control UI, derived from the HUD. */
+  public async summarise(session: BrowserSession): Promise<GameStatusSummary> {
+    const hud = await readHud(session);
+    const extra: Record<string, string> = {};
+    if (hud.pet !== null) extra["Pet"] = `${hud.pet.name} LV${String(hud.pet.level ?? "?")}`;
+    if (hud.location?.x != null) extra["Toạ độ"] = `${String(hud.location.x)}, ${String(hud.location.y ?? "?")}`;
+    if (hud.character?.vipLevel != null) extra["VIP"] = String(hud.character.vipLevel);
+    if (hud.autoState !== "unknown") extra["Auto trong game"] = hud.autoState === "on" ? "bật" : "tắt";
+    if (hud.onlineCount !== null) extra["Online"] = String(hud.onlineCount);
+
+    return {
+      inWorld: hud.inWorld,
+      characterName: hud.character?.name ?? null,
+      level: hud.character?.level ?? null,
+      location: hud.location?.map ?? null,
+      extra,
+      openWindows: hud.openWindows.map((window) => window.title),
+    };
   }
 
   /** Resolves the HUD catalogue against the live page. */
@@ -400,16 +433,24 @@ export class MagicCampusAdapter implements GameAdapter, GameAuthenticator {
    * This is a precondition for world interaction, not gameplay: a welcome or
    * event dialog covers the stage on entry and swallows clicks. It is bounded
    * and it only ever presses a close control.
+   *
+   * `keep` excludes windows a caller is deliberately using - every game panel
+   * is a `.mc-win`, so without it this would cheerfully close the panel the
+   * caller just opened and then reopen it on the next pass.
    */
-  public async dismissModals(session: BrowserSession, maxWindows = 5): Promise<readonly string[]> {
+  public async dismissModals(
+    session: BrowserSession,
+    options: { readonly maxWindows?: number; readonly keep?: string } = {},
+  ): Promise<readonly string[]> {
+    const { modalWindow, modalClose, modalTitle } = MAGIC_CAMPUS_SELECTORS.client;
+    const keep = options.keep;
+    const scope = keep === undefined ? modalWindow : `${modalWindow}:not(${keep})`;
     const dismissed: string[] = [];
-    for (let attempt = 0; attempt < maxWindows; attempt += 1) {
-      const closeSelector = `${MAGIC_CAMPUS_SELECTORS.client.modalWindow} ${MAGIC_CAMPUS_SELECTORS.client.modalClose}`;
+
+    for (let attempt = 0; attempt < (options.maxWindows ?? 5); attempt += 1) {
+      const closeSelector = `${scope} ${modalClose}`;
       if (!(await session.isVisible(closeSelector))) break;
-      const title =
-        (await session.innerText(
-          `${MAGIC_CAMPUS_SELECTORS.client.modalWindow} ${MAGIC_CAMPUS_SELECTORS.client.modalTitle}`,
-        )) ?? "(untitled)";
+      const title = (await session.innerText(`${scope} ${modalTitle}`)) ?? "(untitled)";
       await session.clickSelector(closeSelector, { settleMs: 800 });
       dismissed.push(title.replace(/\s+/g, " ").slice(0, 60));
     }

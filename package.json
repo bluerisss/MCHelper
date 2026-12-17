@@ -1,6 +1,6 @@
 {
   "name": "gamepilot",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "description": "GamePilot - modular multi-game browser automation platform (Phase 1: discovery & browser runtime)",
   "type": "module",
@@ -19,6 +19,8 @@
     "login": "pnpm --filter @gamepilot/cli run login",
     "status": "pnpm --filter @gamepilot/cli run status",
     "hud": "pnpm --filter @gamepilot/cli run hud",
+    "farm": "pnpm --filter @gamepilot/cli run farm",
+    "ui": "pnpm --filter @gamepilot/server run ui",
     "postinstall": "playwright install chromium"
   },
   "devDependencies": {

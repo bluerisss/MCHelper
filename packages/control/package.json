@@ -1,0 +1,16 @@
+{
+  "name": "@gamepilot/control",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Long-lived orchestrator: keeps account sessions alive and drives tasks per account.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@gamepilot/accounts": "workspace:*",
+    "@gamepilot/browser-runtime": "workspace:*",
+    "@gamepilot/core": "workspace:*",
+    "@gamepilot/scheduler": "workspace:*"
+  }
+}

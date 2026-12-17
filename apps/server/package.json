@@ -1,0 +1,20 @@
+{
+  "name": "@gamepilot/server",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Local control panel: a web UI for the account registry, sessions and tasks.",
+  "scripts": {
+    "ui": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@gamepilot/accounts": "workspace:*",
+    "@gamepilot/adapter-magic-campus": "workspace:*",
+    "@gamepilot/control": "workspace:*",
+    "@gamepilot/core": "workspace:*",
+    "@gamepilot/scheduler": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2"
+  }
+}

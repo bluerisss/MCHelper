@@ -22,7 +22,7 @@ export interface SessionManagerOptions {
   readonly authenticator: GameAuthenticator;
   readonly store: AccountStore;
   readonly logger?: Logger;
-  /** How many accounts to sign in at once. Default 3. */
+  /** How many accounts to sign in at once. Default 3, capped at MAX_CONCURRENCY. */
   readonly concurrency?: number;
   /** Persist cookies per account so later runs skip the login form. Default true. */
   readonly persistState?: boolean;
@@ -38,6 +38,13 @@ export interface SessionManagerOptions {
  * Signing in is bounded by `concurrency` rather than fired off all at once:
  * a login burst from one IP is both slow and rude to the game's servers.
  */
+/**
+ * Ceiling on simultaneous sign-ins. Each account holds a live browser context
+ * for the whole run, so this is a memory bound as much as a politeness one:
+ * budget roughly 150-250 MB of Chromium per account.
+ */
+export const MAX_CONCURRENCY = 10;
+
 export class AccountSessionManager {
   readonly #runtime: BrowserRuntime;
   readonly #authenticator: GameAuthenticator;
@@ -52,7 +59,13 @@ export class AccountSessionManager {
     this.#authenticator = options.authenticator;
     this.#store = options.store;
     this.#logger = options.logger ?? createLogger("accounts");
-    this.#concurrency = Math.max(1, options.concurrency ?? 3);
+    const requested = Math.max(1, options.concurrency ?? 3);
+    this.#concurrency = Math.min(requested, MAX_CONCURRENCY);
+    if (requested > MAX_CONCURRENCY) {
+      this.#logger.warn(
+        `Concurrency ${String(requested)} exceeds the ${String(MAX_CONCURRENCY)} cap; using ${String(MAX_CONCURRENCY)}.`,
+      );
+    }
     this.#persistState = options.persistState ?? true;
   }
 

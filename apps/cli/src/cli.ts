@@ -5,6 +5,7 @@ import { runClick } from "./run-click";
 import { openAccountStore, printAccounts } from "./run-accounts";
 import { runSessions } from "./run-sessions";
 import { runHud } from "./run-hud";
+import { runFarm } from "./run-farm";
 
 const USAGE = `GamePilot CLI
 
@@ -13,6 +14,7 @@ Usage:
   pnpm login    [--accounts=a,b|all]
   pnpm status   [--accounts=a,b|all] [options]
   pnpm hud      --account=<id> [options]
+  pnpm farm     --task=pet-arena [--accounts=a,b|all] [options]
   pnpm discover [options]
   pnpm click    [options]
 
@@ -21,8 +23,17 @@ Commands:
   login       Sign in to the selected accounts and persist their sessions.
   status      Sign in, enter the world, and report each account's HUD state.
   hud         Resolve the full HUD catalogue for one account.
+  farm        Run an unattended task across accounts until its quota is spent.
   discover    Open the configured game, inspect it, and write artifacts.
   click       Plan a single click. Dry run unless --execute is given.
+
+farm options:
+  --task=<id>           Task to run. Currently: pet-arena.
+  --dry-run             Report what would happen without acting.
+  --passes=N            Stop after N loop passes. Default: run until quota is spent.
+  --daily-limit=N       Lower the per-day ceiling (never raises it).
+  --interval=<min>      Lengthen the gap between runs, in minutes (never shortens it).
+  --strategy=<s>        Opponent choice: lowest-rank (default), lowest-win-rate, highest-rank.
 
 Account options:
   --accounts=a,b|all    Which accounts to run. Default: all enabled.
@@ -175,6 +186,30 @@ const main = async (): Promise<number> => {
         return 1;
       }
       await runHud(config, { accountId, dismissModals: flags.has("dismiss-modals") }, logger);
+      return 0;
+    }
+    case "farm": {
+      const strategy = flags.get("strategy") ?? "lowest-rank";
+      if (!["lowest-win-rate", "highest-rank", "lowest-rank"].includes(strategy)) {
+        throw new ConfigError(`--strategy must be lowest-win-rate, highest-rank or lowest-rank.`);
+      }
+      const intervalMinutes = flags.get("interval");
+      await runFarm(
+        config,
+        {
+          taskId: flags.get("task") ?? "pet-arena",
+          accounts: parseAccountSelector(flags),
+          concurrency: parsePositiveInt(flags, "concurrency", defaultConcurrency),
+          dryRun: flags.has("dry-run"),
+          maxPasses: flags.has("passes") ? parsePositiveInt(flags, "passes", 1) : null,
+          ...(flags.has("daily-limit") ? { dailyLimit: parsePositiveInt(flags, "daily-limit", 20) } : {}),
+          ...(intervalMinutes !== undefined
+            ? { intervalMs: parsePositiveInt(flags, "interval", 10) * 60_000 }
+            : {}),
+          strategy: strategy as "lowest-win-rate" | "highest-rank" | "lowest-rank",
+        },
+        logger,
+      );
       return 0;
     }
     case "discover":

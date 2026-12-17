@@ -4,9 +4,11 @@ Modular, multi-game browser automation platform.
 
 - **Phase 1 - complete:** game discovery and browser runtime.
 - **Phase 2 - complete:** multi-account sessions and the HUD interaction layer.
+- **Phase 3 - complete:** unattended tasks. First utility: pet arena.
+- **Phase 4 - complete:** local control panel with a window per account.
 
-It deliberately does **not** yet implement farming, quest automation,
-scheduling, or any decision-making.
+The game ships most of its own automation, so GamePilot handles the parts you
+would otherwise click by hand - pacing, quotas and bookkeeping across accounts.
 
 ## Quick start
 
@@ -14,7 +16,31 @@ scheduling, or any decision-making.
 pnpm install                            # also installs the Chromium build Playwright needs
 cp .env.example .env                    # then set GAMEPILOT_GAME_URL
 cp accounts.example.json accounts.json  # then add the accounts you own
-pnpm test                               # 205 tests, no network or game account required
+pnpm test                               # 307 tests, no network or game account required
+pnpm ui                                 # control panel at http://127.0.0.1:4173
+```
+
+## Control panel
+
+`pnpm ui` serves a local web UI. Each account has its own **Đăng nhập** button;
+pressing it opens that account's game in **its own Chromium window** - the real
+session, not a stream - so you can click in it while a task runs and watch the
+automation work.
+
+| Flag | Effect |
+| --- | --- |
+| `--port=4199` | Serve on a different port |
+| `--headless` | No game windows (for a machine with no display) |
+| `--strategy=<s>` | Default opponent choice for the pet arena |
+
+The panel binds `127.0.0.1` only and has no authentication - do not expose the
+port. See [`docs/phase-4.md`](docs/phase-4.md).
+
+### Command line
+
+Everything the panel does is also available as commands:
+
+```bash
 pnpm accounts                           # list the registry
 pnpm status --accounts=all              # sign every account in and report its state
 ```
@@ -32,6 +58,19 @@ pnpm status --accounts=all              # sign every account in and report its s
 | `pnpm hud --account=<id>` | Resolves the full HUD catalogue and reports what is usable. |
 | `--dismiss-modals` | Closes blocking dialogs after entering the world. |
 | `--no-world` | Stops after sign-in. |
+
+### Unattended tasks
+
+| Command | What it does |
+| --- | --- |
+| `pnpm farm --task=pet-arena --accounts=all` | Runs pet-arena challenges until each account's daily allowance is spent. Ctrl-C stops cleanly. |
+| `pnpm farm --task=pet-arena --dry-run --passes=1` | Reports what would happen, acting on nothing. |
+| `--daily-limit=N` | Lowers the per-day ceiling (never raises it). |
+| `--interval=<min>` | Lengthens the gap between runs (never shortens it). |
+| `--strategy=<s>` | Opponent choice: `lowest-rank` (default), `lowest-win-rate`, `highest-rank`. |
+
+The pet arena's rules come from the game itself: a 10-minute cooldown and 20
+challenges a day, read off the panel rather than counted in parallel.
 
 ### Discovery (Phase 1)
 
@@ -70,6 +109,9 @@ apps/cli                            CLI: accounts, sessions, HUD, discovery, cli
 packages/core                       Game-agnostic contracts + pure helpers (zero deps)
 packages/browser-runtime            Playwright runtime, canvas/UI inspectors, safe click
 packages/accounts                   Account registry + multi-account session manager
+packages/scheduler                  Task quotas, pacing and the unattended loop
+packages/control                    Long-lived orchestrator: sessions + task loops
+apps/server                         Control panel: HTTP + SSE + the web UI
 packages/game-adapters/magic-campus Magic Campus adapter (discovery + HUD)
 tests/                              Unit + integration tests, local HTML fixtures
 docs/                               Architecture, findings, phase reports
@@ -90,11 +132,16 @@ Each account runs in its own browser context, so cookies and storage never
 mix. After a first sign-in, its session is cached in
 `.gamepilot/state/<id>.json` and later runs skip the login form.
 
+Up to **10 accounts** run simultaneously. Each holds a live browser context for
+the whole run, so budget roughly 150-250 MB of Chromium per account.
+
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) - module boundaries and the interfaces future phases build on.
 - [`docs/discovery-report.md`](docs/discovery-report.md) - curated Phase 1 findings for Magic Campus.
 - [`docs/phase-2.md`](docs/phase-2.md) - multi-account sessions and the HUD layer.
+- [`docs/phase-3.md`](docs/phase-3.md) - unattended tasks and the pet-arena utility.
+- [`docs/phase-4.md`](docs/phase-4.md) - the control panel.
 - [`artifacts/reports/discovery-report.md`](artifacts/reports/discovery-report.md) - machine-generated report from the latest run.
 
 ## Operating rules
@@ -109,3 +156,7 @@ These are enforced in code, not just documented:
 - Clicks require an explicit validation pass, explicit confirmation, and a recorded authorizer. A plan can never fire twice.
 - Account credentials never appear in an `Account` object, a log line, or an artifact. Session state files are written owner-only.
 - Account ids are validated before use, because they become file names.
+- Task overrides may only make automation gentler: a lower daily limit or a longer interval, never the reverse.
+- A task performs one action per invocation and has no inner loop. Pacing is the runner's job.
+- A run counts against quota only when the game's own counter confirms it happened.
+- The control panel binds loopback only, refuses path traversal, and never puts credentials in a response.

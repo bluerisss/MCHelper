@@ -1,9 +1,9 @@
 # GamePilot Architecture
 
-Status: **Phase 2** (multi-account sessions and the HUD interaction layer) on
-top of Phase 1 (discovery and browser runtime). This document describes what
+Status: **Phase 3** (unattended tasks) on top of Phase 2 (multi-account
+sessions, HUD interaction layer) and Phase 1 (discovery, browser runtime). This document describes what
 exists today and the seams that later phases attach to. Phase-specific findings
-live in `docs/discovery-report.md` and `docs/phase-2.md`.
+live in `docs/discovery-report.md`, `docs/phase-2.md` and `docs/phase-3.md`.
 
 ## Design goals
 
@@ -20,16 +20,19 @@ live in `docs/discovery-report.md` and `docs/phase-2.md`.
 ```text
 apps/cli
    │  commands, run orchestration, Markdown/JSON reports
-   ├──────────────────────────────┐
-   ▼                              ▼
-packages/game-adapters/        packages/accounts
-  magic-campus                   │  registry, multi-account session manager
-   │  ← the only module            │  ← game-agnostic: talks to GameAuthenticator
-   │    that knows this game       │
-   │  selectors, HUD catalogue,    │
-   │  login, observation assembly  │
-   └──────────────┬────────────────┘
-                  ▼
+   ├──────────────────┬───────────────────┐
+   ▼                  ▼                   ▼
+packages/          packages/accounts   packages/scheduler
+  game-adapters/     │ registry,         │ quotas, pacing,
+  magic-campus       │ session manager   │ state, the loop
+   │ ← the only      │ ← game-agnostic:  │ ← game-agnostic:
+   │   module that   │   GameAuthenticator│   AutomationTask
+   │   knows this    │                   │
+   │   game          │                   │
+   │ selectors, HUD, │                   │
+   │ tasks, login    │                   │
+   └─────────────────┴─────────┬─────────┘
+                               ▼
 packages/browser-runtime                ← Playwright lives here and nowhere else
    │  runtime, session, canvas + UI inspectors, environment probe,
    │  overlay scanner, safe click, storage-state persistence
@@ -198,14 +201,42 @@ menus should go through this; coordinates are for canvas world-space only.
 Where a game keeps its UI, and what the keys mean, is adapter territory -
 `MAGIC_CAMPUS_HUD` is a Magic Campus artefact, not a core concept.
 
-## What Phase 3 attaches to
+## Unattended tasks (Phase 3)
 
-- **Action layer:** a `GameAction` interface above `GameAdapter`, using
-  `planElementClick`'s validation and hit-testing as its safety gate.
+`AutomationTask` is the seam between the scheduler and the game. The scheduler
+owns quotas, pacing, persistence and the loop; the task owns one action and
+knows nothing about scheduling.
+
+```text
+TaskLoop                 wakes when the soonest account is due
+  └─ runTaskOnce         local gate -> probe -> run -> record
+       ├─ gate()         daily count + minimum interval, before touching the page
+       ├─ task.probe()   the game's own allowance and cooldown
+       └─ task.run()     exactly one action, via planElementClick/executeClick
+```
+
+Four properties are deliberate:
+
+1. **A task has no inner loop.** Pacing is the runner's job, so a selector
+   change cannot become a runaway.
+2. **The game's own numbers outrank local state.** Local counters are a second
+   line of defence for when the page cannot be read.
+3. **Overrides may only soften limits** (`resolveLimits`): a lower ceiling or a
+   longer interval, never the reverse.
+4. **Quota is consumed only on confirmed success.** A skip, block or failure
+   must not eat the day's allowance.
+
+State lives in `.gamepilot/tasks.json`, keyed by `<accountId>::<taskId>` and
+stamped with the local day so counters reset themselves.
+
+## What a later phase attaches to
+
+- **More utilities:** a new class implementing `AutomationTask`. No scheduler
+  change should be required - if one is, the abstraction was wrong.
+- **Re-authentication:** nothing currently notices a session expiring
+  mid-loop; the loop reports failures instead.
 - **State tracking:** diff successive `HudSnapshot`s; `PageSignature` is the
   cheap generic version and already exists.
-- **Scheduling:** `AccountSessionManager` already holds N live sessions; a
-  scheduler drives them, it does not replace them.
 - **Additional games:** a new adapter package implementing `GameAdapter` and
-  `GameAuthenticator`. No change to `core`, `browser-runtime` or `accounts`
-  should be required - if one is, the abstraction was wrong.
+  `GameAuthenticator`. `core`, `browser-runtime`, `accounts` and `scheduler`
+  should all be untouched.

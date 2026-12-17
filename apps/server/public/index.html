@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GamePilot</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>🎮</text></svg>" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">🎮</span>
+        <div>
+          <h1>GamePilot</h1>
+          <p class="brand-sub" id="game-id">—</p>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span class="chip" id="browser-mode">—</span>
+        <span class="chip" id="online-count">0 online</span>
+        <span class="chip chip-link" id="connection" data-state="connecting">đang kết nối…</span>
+      </div>
+    </header>
+
+    <main>
+      <section aria-labelledby="accounts-heading">
+        <h2 id="accounts-heading" class="section-heading">Tài khoản</h2>
+        <div class="accounts" id="accounts"></div>
+        <p class="empty" id="accounts-empty" hidden>
+          Chưa có tài khoản nào. Sao chép <code>accounts.example.json</code> thành
+          <code>accounts.json</code> rồi thêm tài khoản của bạn.
+        </p>
+      </section>
+
+      <section class="log-section" aria-labelledby="log-heading">
+        <div class="log-head">
+          <h2 id="log-heading" class="section-heading">Nhật ký</h2>
+          <div class="log-actions">
+            <label class="toggle">
+              <input type="checkbox" id="autoscroll" checked />
+              <span>Tự cuộn</span>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" id="clear-log">Xoá</button>
+          </div>
+        </div>
+        <ol class="log" id="log" aria-live="polite"></ol>
+      </section>
+    </main>
+
+    <template id="account-template">
+      <article class="card" data-account>
+        <header class="card-head">
+          <span class="dot" data-dot></span>
+          <div class="card-title">
+            <h3 data-label></h3>
+            <p class="muted" data-subtitle></p>
+          </div>
+          <span class="status-tag" data-status></span>
+        </header>
+
+        <p class="error" data-error hidden></p>
+
+        <dl class="facts" data-facts hidden></dl>
+
+        <div class="tasks" data-tasks></div>
+
+        <footer class="card-actions">
+          <button type="button" class="btn btn-primary" data-action="login">Đăng nhập</button>
+          <button type="button" class="btn" data-action="logout" hidden>Đóng phiên</button>
+          <button type="button" class="btn btn-ghost" data-action="refresh" hidden>Làm mới</button>
+        </footer>
+      </article>
+    </template>
+
+    <template id="task-template">
+      <div class="task" data-task>
+        <div class="task-info">
+          <span class="task-name" data-name></span>
+          <span class="task-meta muted" data-meta></span>
+        </div>
+        <div class="task-right">
+          <span class="quota" data-quota></span>
+          <button type="button" class="btn btn-sm" data-action="toggle-task">Chạy</button>
+        </div>
+      </div>
+    </template>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

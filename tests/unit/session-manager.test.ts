@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AccountSessionManager, FileAccountStore, summariseSessions } from "@gamepilot/accounts";
+import { AccountSessionManager, FileAccountStore, MAX_CONCURRENCY, summariseSessions } from "@gamepilot/accounts";
 import type {
   AccountCredentials,
   BrowserRuntime,
@@ -230,6 +230,53 @@ describe("AccountSessionManager", () => {
 
     await manager.openMany(store.select(["a", "b", "c"]));
     expect(track.peak).toBeLessThanOrEqual(2);
+  });
+
+  it("caps concurrency so a large roster cannot exhaust memory", async () => {
+    const track = { active: 0, peak: 0 };
+    const { runtime } = makeRuntime();
+    const many = new FileAccountStore(
+      Array.from({ length: 12 }, (_unused, index) => ({
+        id: `acct${String(index)}`,
+        username: `u${String(index)}`,
+        password: "p",
+      })),
+      "test-game",
+    );
+    const manager = new AccountSessionManager({
+      runtime,
+      authenticator: makeAuthenticator({ delayMs: 10, track }),
+      store: many,
+      logger: silentLogger,
+      concurrency: 50,
+    });
+
+    await manager.openMany(many.select(["all"]));
+    expect(track.peak).toBeLessThanOrEqual(MAX_CONCURRENCY);
+    expect(manager.ready()).toHaveLength(12);
+  });
+
+  it("supports a ten-account roster", async () => {
+    const { runtime } = makeRuntime();
+    const ten = new FileAccountStore(
+      Array.from({ length: 10 }, (_unused, index) => ({
+        id: `a${String(index)}`,
+        username: `u${String(index)}`,
+        password: "p",
+      })),
+      "test-game",
+    );
+    const manager = new AccountSessionManager({
+      runtime,
+      authenticator: makeAuthenticator(),
+      store: ten,
+      logger: silentLogger,
+      concurrency: 10,
+    });
+
+    const results = await manager.openMany(ten.select(["all"]));
+    expect(results).toHaveLength(10);
+    expect(results.every((entry) => entry.state === "ready")).toBe(true);
   });
 
   it("reuses an already-ready session instead of signing in twice", async () => {

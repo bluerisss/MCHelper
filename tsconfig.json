@@ -28,6 +28,8 @@
       "@gamepilot/core": ["packages/core/src/index.ts"],
       "@gamepilot/browser-runtime": ["packages/browser-runtime/src/index.ts"],
       "@gamepilot/accounts": ["packages/accounts/src/index.ts"],
+      "@gamepilot/scheduler": ["packages/scheduler/src/index.ts"],
+      "@gamepilot/control": ["packages/control/src/index.ts"],
       "@gamepilot/adapter-magic-campus": ["packages/game-adapters/magic-campus/src/index.ts"]
     }
   },

@@ -1,9 +1,9 @@
 # GamePilot - working notes
 
-Multi-game browser automation platform. **Phase 1 (discovery + runtime) and
-Phase 2 (multi-account + HUD layer) are complete.** Read
-`docs/architecture.md` before changing module boundaries, and `docs/phase-2.md`
-for the current capability set.
+Multi-game browser automation platform. **Phases 1-4 complete**: discovery +
+runtime; multi-account + HUD layer; unattended tasks (pet arena); local control
+panel. Read `docs/architecture.md` before changing module boundaries,
+`docs/phase-3.md` for the task layer and `docs/phase-4.md` for the panel.
 
 ## Commands
 
@@ -14,6 +14,9 @@ pnpm typecheck    # tsc --noEmit, strict
 pnpm accounts     # list the account registry (no browser)
 pnpm status --accounts=all --dismiss-modals   # sign in N accounts, report HUD
 pnpm hud --account=<id>                       # HUD catalogue availability
+pnpm ui           # control panel (headed): a window per account
+pnpm farm --task=pet-arena --accounts=all --dry-run --passes=1   # see, don't act
+pnpm farm --task=pet-arena --accounts=all                        # run for real
 pnpm discover     # live discovery: portal -> client -> world view
 pnpm click        # dry-run click planner (clicks nothing by default)
 ```
@@ -22,7 +25,14 @@ Run a single test file with `npx vitest run tests/unit/coordinates.test.ts`.
 
 ## Architecture rules
 
-- **Dependency direction is one-way:** `core` → `browser-runtime` → {`accounts`, adapter} → app.
+- **Dependency direction is one-way:** `core` → `browser-runtime` → {`accounts`, `scheduler`, adapter} → app.
+- **`scheduler` must stay game-agnostic.** It owns quotas, pacing and
+  persistence; it knows nothing about pets. A new utility is a new
+  `AutomationTask`, not a scheduler change.
+- **`control` must stay game-agnostic too.** It depends on `GameAuthenticator`,
+  `GameSessionPreparer` and `GameStatusProvider` - never on an adapter class.
+- **The panel binds loopback only and has no auth.** Do not add a host flag, do
+  not relax the static-file guard, do not put credentials in an API response.
   `core` has zero runtime dependencies. Playwright is imported in
   `packages/browser-runtime` and nowhere else.
 - **No game-specific knowledge below the adapter layer.** If `core` or
@@ -61,11 +71,23 @@ These are enforced in code; don't work around them.
 - Nothing probes or circumvents login, CAPTCHA, rate limits or anti-cheat.
   HTTP errors are observed passively.
 
+## Task-writing rules
+
+- **One action per `run()`. No inner loop.** Pacing belongs to the runner, so a
+  broken selector cannot become a runaway.
+- **Trust the game's own counters over local state.** Read the allowance and
+  cooldown from the page; local quota is a second line of defence only.
+- **Only report `performed` when the game confirms it.** If its counter did not
+  move, the outcome is `failed` and no quota is consumed.
+- **Overrides may only soften limits.** `resolveLimits` enforces this.
+- **Route every click through `planElementClick` / `executeClick`.** Never call
+  `session.click` with a raw coordinate from a task.
+
 ## Current scope boundary
 
-Do **not** add, unless the phase is explicitly advanced:
+Do **not** add, unless explicitly asked:
 
-- resource farming, quest execution, scheduling, gameplay actions of any kind
+- quest execution, resource farming beyond the agreed utilities
 - computer vision, sprite recognition, pixel-buffer reading
 - AI decision-making
 - a database or Redis
@@ -76,6 +98,39 @@ Tests must never depend on the live game or a real account. Local HTML fixtures
 in `tests/fixtures/` are served over HTTP by `tests/fixtures/server.ts`;
 `portal-page.html` and `client-page.html` reproduce the markup observed on the
 live site, including a stand-in login flow.
+
+## Gotcha: `dataset.x` writes an attribute that selectors then match
+
+`element.dataset.status = …` adds `data-status`, which `querySelector("[data-status]")`
+will happily match - and if that element comes first in the DOM, the wrong node
+gets the update. The status dot uses `data-state` for exactly this reason.
+
+## Gotcha: `hidden` loses to an explicit `display`
+
+Any rule setting `display: grid|flex|block` on an element beats the `[hidden]`
+attribute. `styles.css` carries an explicit `[hidden] { display: none !important; }`;
+do not remove it.
+
+## Gotcha: every game window is a `.mc-win`
+
+`dismissModals` will happily close the panel a task just opened, because the
+pet-arena window is a `.mc-win` like the welcome dialog. Pass `keep` with the
+panel's own class (`.pbt-win` for the arena). This surfaced as an intermittent
+160-second test timeout, not an obvious failure.
+
+## Gotcha: the opponent ladder scrolls
+
+The arena lists ~50 teams in a scrolling box, so most challenge buttons are
+off-screen and their coordinates fail the hit test. `readArenaPanel` reports
+`inViewport`, and the task calls `scrollOpponentIntoView` before building a
+click plan. The first live run was correctly *blocked* by this rather than
+clicking blindly.
+
+## Gotcha: panels have no rows
+
+Labels/values and the opponent grid are flat lists of absolutely-positioned
+cells. Rows are reconstructed by matching vertical position - never by
+iterating `children`.
 
 ## Gotcha: CSS `pointer-events` is not inherited-and-final
 

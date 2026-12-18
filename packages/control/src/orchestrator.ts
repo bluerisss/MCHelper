@@ -552,13 +552,35 @@ export class Orchestrator {
         this.#log("error", accountId, `Lỗi: ${message(error)}`, taskId);
       })
       .finally(() => {
-        runtime.loops.delete(taskId);
-        runtime.stopping.delete(taskId);
-        this.#log("info", accountId, "Đã dừng.", taskId);
-        this.#emitState();
+        void this.#release(task, context, accountId, taskId).finally(() => {
+          runtime.loops.delete(taskId);
+          runtime.stopping.delete(taskId);
+          this.#log("info", accountId, "Đã dừng.", taskId);
+          this.#emitState();
+        });
       });
 
     return this.#view(runtime);
+  }
+
+  /**
+   * Lets a task hand back whatever it is holding.
+   *
+   * Best-effort by design: the loop has already ended, and a session that has
+   * been closed or moved must not turn this into a reported failure.
+   */
+  async #release(
+    task: AutomationTask,
+    context: TaskContext,
+    accountId: string,
+    taskId: string,
+  ): Promise<void> {
+    if (task.release === undefined) return;
+    try {
+      await task.release(context);
+    } catch (error) {
+      this.#log("warn", accountId, `Không dọn được giao diện: ${message(error)}`, taskId);
+    }
   }
 
   public stopTask(accountId: string, taskId: string): AccountView {

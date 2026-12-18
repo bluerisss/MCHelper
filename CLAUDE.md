@@ -2,9 +2,10 @@
 
 Multi-game browser automation platform. **Phases 1-4 complete**: discovery +
 runtime; multi-account + HUD layer; unattended tasks (pet arena); local control
-panel; daily dungeons; manor. Read `docs/architecture.md` before changing
-module boundaries, `docs/phase-3.md` for the task layer, `docs/phase-4.md` for
-the panel, `docs/phase-5.md` for dungeons and `docs/phase-6.md` for the manor.
+panel; daily dungeons; manor; Mạo Hiểm Bí Cảnh. Read `docs/architecture.md`
+before changing module boundaries, `docs/phase-3.md` for the task layer,
+`docs/phase-4.md` for the panel, `docs/phase-5.md` for dungeons,
+`docs/phase-6.md` for the manor and `docs/phase-7.md` for the secret realm.
 
 ## Commands
 
@@ -108,6 +109,11 @@ These are enforced in code; don't work around them.
 - **Declare settings with `optionsSchema`**, don't special-case them in the
   panel: `{ choicesKey, limit? }` is enough for the tick list and an optional
   numeric cap.
+- **Give the screen back with `release()`.** A task that leaves a game panel
+  open between passes must implement it; the orchestrator calls it whenever
+  the loop ends, including a stop or an error, so it must tolerate a session
+  that is already gone. Without it, stopping the task leaves its window
+  covering the game.
 - **Say when you are done for the day.** Return `TaskProbe.exhausted` when
   nothing will become available before midnight; the loop then stops instead
   of polling until then, and the panel tags the task. A cooldown is not
@@ -150,6 +156,34 @@ A required input with no placeholder is `:invalid` the moment it renders, so
 Any rule setting `display: grid|flex|block` on an element beats the `[hidden]`
 attribute. `styles.css` carries an explicit `[hidden] { display: none !important; }`;
 do not remove it.
+
+## Gotcha: the activity strip's pages are per-account
+
+`Mạo Hiểm Bí Cảnh` is in `.act-strip` at the top, not on the red utility strip,
+and **which page it is on depends on the character** - measured on page 1 at
+LV52 and page 2 at LV80, because the strip lists what is unlocked. Search it
+every time with `.act-pg.down`, stopping when `.act-pgnum` repeats; never store
+a page number. Its label is clipped to `Mạo Hiểm ...` on a narrow screen, so
+match the full text of `.activity-label-text`, and match the whole phrase -
+`Huy Chương Mạo Hiểm` shares a prefix. The board it opens is `.sth-root`, not
+a `.mc-win`: a scan for game windows does not find it.
+
+## Gotcha: the secret realm's auto can claim to run with nothing left
+
+`running=true` with `Còn 0 lần` is a fault, not progress: the countdown cycles
+forever and no dice are spent. Treat it as ready and stop-then-restart. An
+*unreadable* count is not the same thing - restarting on that would kill a
+healthy batch. And when a start is ignored, read `.sth-msg` before calling it
+a failure: the board says when the character is held by a debuff, which is
+`blocked` and a wait, not a bug.
+
+## Gotcha: the secret realm only rolls while its board is open
+
+Closing `.sth-root` stalls the auto - measured over 150 seconds, the countdown
+restarted on reopen and no dice were spent. So the board stays open *while a
+batch rolls*, and is closed on every other path: done for the day, waiting out
+a refusal, nothing to do. It covers the screen, so holding it any longer
+blocks every other task on that account.
 
 ## Gotcha: the manor crop is ripe the instant it is planted
 

@@ -26,6 +26,15 @@ export interface AutomationTask {
    */
   readonly configurable?: boolean;
   /**
+   * Give back anything the task is holding once its loop ends - an open game
+   * panel, typically. A task that leaves a full-screen window up would block
+   * every other task on that account, including after the operator stops it.
+   *
+   * Called on every exit, including a stop and an error, so it must tolerate
+   * a session that is already gone.
+   */
+  release?(context: TaskContext): Promise<void>;
+  /**
    * Describes the shape of this task's settings for the control panel: which
    * key the ticked choices go under, and whether a numeric limit applies.
    * Only meaningful when `configurable` is true.

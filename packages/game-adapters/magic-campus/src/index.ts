@@ -64,3 +64,21 @@ export {
 export type { ManorCrop, ManorPlot, ManorState, PlantOutcome, PlotState } from "./manor";
 export { ManorTask, readManorSelection } from "./manor-task";
 export type { ManorSelection, ManorTaskOptions } from "./manor-task";
+export {
+  DAILY_ROLLS,
+  SECRET_REALM_LABEL,
+  SECRET_REALM_SELECTORS,
+  closeSecretRealm,
+  openAutoDialog,
+  openSecretRealm,
+  noticeWaitMs,
+  readAutoDialog,
+  readNotice,
+  readSecretRealm,
+  setAutoCount,
+  startAuto,
+  stopAuto,
+} from "./secret-realm";
+export type { AutoDialogState, SecretRealmState, StartOutcome as SecretRealmStartOutcome } from "./secret-realm";
+export { SecretRealmTask } from "./secret-realm-task";
+export type { SecretRealmTaskOptions } from "./secret-realm-task";

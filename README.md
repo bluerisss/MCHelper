@@ -8,6 +8,7 @@ Modular, multi-game browser automation platform.
 - **Phase 4 - complete:** local control panel with a window per account.
 - **Phase 5 - complete:** daily dungeons (`Phụ bản`), with per-account dungeon selection.
 - **Phase 6 - complete:** manor (`Trang viên`) - harvest and replant every 90 minutes.
+- **Phase 7 - complete:** `Mạo Hiểm Bí Cảnh` - drives the game's own auto-roll.
 
 The game ships most of its own automation, so GamePilot handles the parts you
 would otherwise click by hand - pacing, quotas and bookkeeping across accounts.
@@ -101,6 +102,12 @@ are read from the in-game shop (price, yield, growth time) and ticked with ⚙;
 a "số ô tối đa mỗi lượt" field caps the spend. See
 [`docs/phase-6.md`](docs/phase-6.md).
 
+**Mạo hiểm bí cảnh** sets the game's own auto-roll to the largest batch the
+dice allow (25/day) and then watches, forwarding what the game logs. Each roll
+takes about two minutes, so a full day runs ~50 minutes - during which the
+board stays open and other tasks on that account have to wait. See
+[`docs/phase-7.md`](docs/phase-7.md).
+
 ### Discovery (Phase 1)
 
 | Command | What it does |
@@ -179,6 +186,7 @@ Tune with `GAMEPILOT_BACKGROUND_SCALE` (0.2-1, default 0.25).
 - [`docs/phase-4.md`](docs/phase-4.md) - the control panel.
 - [`docs/phase-5.md`](docs/phase-5.md) - daily dungeons.
 - [`docs/phase-6.md`](docs/phase-6.md) - the manor.
+- [`docs/phase-7.md`](docs/phase-7.md) - Mạo Hiểm Bí Cảnh.
 - [`artifacts/reports/discovery-report.md`](artifacts/reports/discovery-report.md) - machine-generated report from the latest run.
 
 ## Operating rules

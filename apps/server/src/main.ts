@@ -6,6 +6,7 @@ import {
   MagicCampusAdapter,
   ManorTask,
   PetArenaTask,
+  SecretRealmTask,
   type OpponentStrategy,
 } from "@gamepilot/adapter-magic-campus";
 import { Orchestrator } from "@gamepilot/control";
@@ -67,6 +68,7 @@ const main = async (): Promise<void> => {
       new PetArenaTask({ adapter, strategy }),
       new DailyDungeonTask({ adapter, stateStore: sharedState }),
       new ManorTask({ adapter }),
+      new SecretRealmTask({ adapter }),
     ],
     runtimeOptions: config.runtime,
     neverReveal,

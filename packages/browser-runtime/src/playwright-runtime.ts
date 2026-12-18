@@ -13,6 +13,35 @@ import {
 import { canvasInstrumentationScript, TOOLCHAIN_SHIM_SOURCE } from "./instrumentation";
 import { PlaywrightSession } from "./playwright-session";
 
+/** Flags that trim memory a little without changing what the page can do. */
+export const LEAN_CHROMIUM_ARGS: readonly string[] = [
+  "--disable-dev-shm-usage",
+  "--num-raster-threads=1",
+  "--renderer-process-limit=1",
+  "--disable-gpu-rasterization",
+  "--disable-features=CalculateNativeWinOcclusion",
+  "--mute-audio",
+  "--disable-breakpad",
+];
+
+/**
+ * Flags for a session nobody is looking at.
+ *
+ * With no real GPU, Chromium emulates one in software (SwiftShader) and the
+ * game's WebGL canvas then repaints continuously - measured at ~155% CPU for
+ * a single idle session, by far the largest cost in the whole tool.
+ *
+ * Turning WebGL off drops that to ~31%. The canvas stops painting, but every
+ * task reads the DOM: the HUD, dungeon panel and manor are all HTML overlaid
+ * on the canvas, and all were verified working with this set. The trade is
+ * that a screenshot of a background session shows no game art - which is why
+ * these are never applied to a window the operator asked to see.
+ */
+export const HEADLESS_ONLY_ARGS: readonly string[] = [
+  "--disable-webgl",
+  "--disable-software-rasterizer",
+];
+
 export const DEFAULT_RUNTIME_OPTIONS: BrowserRuntimeOptions = {
   headless: true,
   viewport: { width: 1600, height: 900 },
@@ -53,7 +82,7 @@ export class PlaywrightBrowserRuntime implements BrowserRuntime {
     this.#browser = await chromium.launch({
       headless: this.options.headless,
       slowMo: this.options.slowMoMs,
-      args: ["--disable-dev-shm-usage"],
+      args: [...LEAN_CHROMIUM_ARGS, ...(this.options.extraArgs ?? [])],
     });
     this.#browser.on("disconnected", () => {
       this.#logger.warn("Chromium disconnected");

@@ -20,6 +20,8 @@ export interface GamePilotConfig {
   readonly credentials: Credentials | null;
   /** Path to the multi-account registry. */
   readonly accountsFile: string;
+  /** Render scale applied to background sessions. 1 = full. */
+  readonly backgroundScale: number;
 }
 
 export interface Credentials {
@@ -138,6 +140,21 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): GamePilotConfi
     );
   }
 
+  /**
+   * Render scale for sessions running in the background.
+   *
+   * The game paints a WebGL canvas continuously, and with no real GPU that
+   * rasterising dominates CPU use - measured at ~735% for one session at 1.0.
+   * Lowering it shrinks the pixels drawn without touching CSS layout, so every
+   * selector and bounding box stays identical. Measured: 0.25 costs ~180%,
+   * 0.15 ~146%; at 0.1 the client fails to enter the world, so the floor is
+   * clamped well above that.
+   */
+  const backgroundScale = Math.min(
+    1,
+    Math.max(0.2, readNumber(env, "GAMEPILOT_BACKGROUND_SCALE", 0.25)),
+  );
+
   const rawClientUrl = env["GAMEPILOT_GAME_CLIENT_URL"]?.trim() ?? "";
   const gameClientUrl =
     rawClientUrl === "" ? null : assertHttpUrl(rawClientUrl, "GAMEPILOT_GAME_CLIENT_URL");
@@ -166,6 +183,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): GamePilotConfi
       storageStateDir,
     },
     accountsFile,
+    backgroundScale,
     credentials: username !== "" && password !== "" ? { username, password } : null,
   };
 };

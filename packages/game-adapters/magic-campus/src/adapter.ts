@@ -27,6 +27,7 @@ import { MAGIC_CAMPUS_MARKERS, MAGIC_CAMPUS_SELECTORS } from "./selectors";
 import { MAGIC_CAMPUS_HUD, type HudSnapshot } from "./hud";
 import { readHud } from "./hud-reader";
 import { readDungeonCatalogue } from "./dungeon";
+import { closeCropShop, closeManor, openCropShop, openManor, readCrops, readManor } from "./manor";
 
 export interface MagicCampusOptions {
   /** Portal entry URL, from configuration. */
@@ -409,6 +410,7 @@ export class MagicCampusAdapter
    * rows.
    */
   public async listTaskChoices(session: BrowserSession, taskId: string): Promise<readonly TaskChoice[]> {
+    if (taskId === "manor") return await this.#listCrops(session);
     if (taskId !== "daily-dungeon") return [];
     if (!(await this.ensureWorld(session))) return [];
     await this.dismissModals(session);
@@ -431,6 +433,45 @@ export class MagicCampusAdapter
         detail: parts.join(" · ") || null,
         // A dungeon with no auto card cannot be run by this task at all.
         available: dungeon.hasAutoCard && !tooLow,
+      };
+    });
+  }
+
+  /**
+   * Crops the manor shop offers.
+   *
+   * The shop only opens onto a free plot - it is "what shall I plant here" -
+   * so with every plot busy the list is genuinely unavailable rather than
+   * empty, and that is reported as such.
+   */
+  async #listCrops(session: BrowserSession): Promise<readonly TaskChoice[]> {
+    if (!(await this.ensureWorld(session))) return [];
+    await this.dismissModals(session, { keep: ".es-win" });
+    if (!(await openManor(session))) return [];
+
+    const state = await readManor(session);
+    const free = state.plots.filter((plot) => plot.state === "empty").length;
+    if (free === 0) {
+      await closeManor(session);
+      return [];
+    }
+
+    const opened = await openCropShop(session);
+    const crops = opened ? await readCrops(session) : [];
+    await closeCropShop(session);
+    await closeManor(session);
+
+    return crops.map((crop) => {
+      const parts: string[] = [];
+      if (crop.price !== null) parts.push(`${crop.price.toLocaleString("vi-VN")} bạc`);
+      if (crop.yield !== null) parts.push(`thu ${String(crop.yield)}`);
+      if (crop.growthMinutes !== null) parts.push(`${String(crop.growthMinutes)}p`);
+      if (crop.rare) parts.push("hiếm");
+      return {
+        value: crop.name,
+        label: crop.name,
+        detail: parts.join(" · ") || null,
+        available: true,
       };
     });
   }

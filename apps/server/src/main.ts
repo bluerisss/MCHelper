@@ -4,6 +4,7 @@ import { loadAccounts } from "@gamepilot/accounts";
 import {
   DailyDungeonTask,
   MagicCampusAdapter,
+  ManorTask,
   PetArenaTask,
   type OpponentStrategy,
 } from "@gamepilot/adapter-magic-campus";
@@ -65,9 +66,11 @@ const main = async (): Promise<void> => {
     tasks: [
       new PetArenaTask({ adapter, strategy }),
       new DailyDungeonTask({ adapter, stateStore: sharedState }),
+      new ManorTask({ adapter }),
     ],
     runtimeOptions: config.runtime,
     neverReveal,
+    backgroundScale: config.backgroundScale,
     taskState: sharedState,
     taskOptions,
     logger,
@@ -86,6 +89,12 @@ const main = async (): Promise<void> => {
       ? "Running without a display: sessions stay in the background and cannot be shown."
       : 'Sessions run in the background. Use "Hiện phiên" to open a window for one.',
   );
+  if (config.backgroundScale < 1) {
+    logger.info(
+      `Background sessions render at ${String(config.backgroundScale)}x to save CPU; ` +
+        "a revealed window renders at full scale.",
+    );
+  }
 
   let shuttingDown = false;
   const shutdown = (): void => {

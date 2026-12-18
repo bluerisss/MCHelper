@@ -2,9 +2,9 @@
 
 Multi-game browser automation platform. **Phases 1-4 complete**: discovery +
 runtime; multi-account + HUD layer; unattended tasks (pet arena); local control
-panel; daily dungeons. Read `docs/architecture.md` before changing module
-boundaries, `docs/phase-3.md` for the task layer, `docs/phase-4.md` for the
-panel and `docs/phase-5.md` for the dungeon task.
+panel; daily dungeons; manor. Read `docs/architecture.md` before changing
+module boundaries, `docs/phase-3.md` for the task layer, `docs/phase-4.md` for
+the panel, `docs/phase-5.md` for dungeons and `docs/phase-6.md` for the manor.
 
 ## Commands
 
@@ -33,6 +33,11 @@ Run a single test file with `npx vitest run tests/unit/coordinates.test.ts`.
   `AutomationTask`, not a scheduler change.
 - **`control` must stay game-agnostic too.** It depends on `GameAuthenticator`,
   `GameSessionPreparer` and `GameStatusProvider` - never on an adapter class.
+- **Background sessions run with WebGL off and at 0.25 render scale.** The
+  canvas emulation is ~85% of the tool's CPU use, and no task needs the canvas
+  - they all read DOM. Never apply `HEADLESS_ONLY_ARGS` to a revealed window,
+  and do not lower `GAMEPILOT_BACKGROUND_SCALE` below 0.2: at 0.1 the client
+  cannot enter the world.
 - **Sessions sign in headless; a window only appears when asked for.** The
   orchestrator runs two browser processes and moves a session between them,
   because `headless` is fixed at launch. Stop running tasks before a move -
@@ -100,6 +105,9 @@ These are enforced in code; don't work around them.
   `startAutoDungeon` in `dungeon.ts`.
 - **Count the outcome, not the click.** Confirm from the game's own state that
   something happened before consuming quota.
+- **Declare settings with `optionsSchema`**, don't special-case them in the
+  panel: `{ choicesKey, limit? }` is enough for the tick list and an optional
+  numeric cap.
 - **Say when you are done for the day.** Return `TaskProbe.exhausted` when
   nothing will become available before midnight; the loop then stops instead
   of polling until then, and the panel tags the task. A cooldown is not
@@ -142,6 +150,13 @@ A required input with no placeholder is `:invalid` the moment it renders, so
 Any rule setting `display: grid|flex|block` on an element beats the `[hidden]`
 attribute. `styles.css` carries an explicit `[hidden] { display: none !important; }`;
 do not remove it.
+
+## Gotcha: the manor crop is ripe the instant it is planted
+
+"Thời gian sinh trưởng: 60 phút" is the *replant* timer, not a growth wait. A
+sweep that harvests only what was already ripe leaves everything it just
+planted standing in the ground, and the timer does not start until something
+takes it. Harvest after planting, in the same pass.
 
 ## Gotcha: quest marks are `!` AND `?`
 

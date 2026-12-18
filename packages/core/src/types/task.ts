@@ -25,6 +25,15 @@ export interface AutomationTask {
    * adapter for the task's choices.
    */
   readonly configurable?: boolean;
+  /**
+   * Describes the shape of this task's settings for the control panel: which
+   * key the ticked choices go under, and whether a numeric limit applies.
+   * Only meaningful when `configurable` is true.
+   */
+  readonly optionsSchema?: {
+    readonly choicesKey: string;
+    readonly limit?: { readonly key: string; readonly label: string; readonly max: number };
+  };
 
   /**
    * Cheap check for whether running now could do anything. Should not perform

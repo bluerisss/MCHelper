@@ -1,6 +1,8 @@
 export {
   BrowserRuntimeError,
   DEFAULT_RUNTIME_OPTIONS,
+  HEADLESS_ONLY_ARGS,
+  LEAN_CHROMIUM_ARGS,
   PlaywrightBrowserRuntime,
   withRuntime,
 } from "./playwright-runtime";

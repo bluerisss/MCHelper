@@ -48,3 +48,19 @@ export type {
 } from "./dungeon";
 export { DailyDungeonTask, RUNS_PER_DUNGEON_PER_DAY, readSelection } from "./dungeon-task";
 export type { DailyDungeonTaskOptions, DungeonSelection } from "./dungeon-task";
+export {
+  MANOR_MODE,
+  MANOR_SELECTORS,
+  closeCropShop,
+  closeManor,
+  harvestPlot,
+  openCropShop,
+  openManor,
+  plantCrop,
+  readCrops,
+  readManor,
+  setManorMode,
+} from "./manor";
+export type { ManorCrop, ManorPlot, ManorState, PlantOutcome, PlotState } from "./manor";
+export { ManorTask, readManorSelection } from "./manor-task";
+export type { ManorSelection, ManorTaskOptions } from "./manor-task";

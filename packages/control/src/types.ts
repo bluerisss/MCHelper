@@ -10,6 +10,12 @@ export interface TaskView {
   readonly configurable: boolean;
   /** How many choices are currently ticked, for an at-a-glance summary. */
   readonly selectedCount: number;
+  /**
+   * Which settings key holds the ticked choices, and an optional numeric
+   * limit the operator can set alongside them. Declared by the task so the
+   * panel can render both without knowing what either means.
+   */
+  readonly optionsSchema: TaskOptionsSchema | null;
   /** A stop was requested but the loop has not finished its pass yet. */
   readonly stopping: boolean;
   readonly runsToday: number;
@@ -26,6 +32,17 @@ export interface TaskView {
    * its settings change.
    */
   readonly exhausted: boolean;
+}
+
+export interface TaskOptionsSchema {
+  /** Settings key the ticked choices are stored under, e.g. `"dungeons"`. */
+  readonly choicesKey: string;
+  /** An optional "at most N per run" control. */
+  readonly limit?: {
+    readonly key: string;
+    readonly label: string;
+    readonly max: number;
+  };
 }
 
 export interface AccountView {

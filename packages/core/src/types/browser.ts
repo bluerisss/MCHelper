@@ -18,6 +18,11 @@ export interface BrowserRuntimeOptions {
    */
   readonly instrumentCanvas: boolean;
   /**
+   * Extra Chromium command-line arguments, appended to the defaults.
+   * Used to trim resource use on a host running many sessions.
+   */
+  readonly extraArgs?: readonly string[];
+  /**
    * Where per-account cookies/storage are persisted. A session only uses it
    * when it is created with a `storageKey`; otherwise the context is throwaway.
    */

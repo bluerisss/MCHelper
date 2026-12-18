@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: Manor</title>
+    <style>
+      body { margin: 0; }
+      #game { position: fixed; inset: 0; }
+      #stage-frame { position: fixed; inset: 0; pointer-events: none; }
+      #stage { position: absolute; inset: 0; pointer-events: none; }
+      #stage > * { position: absolute; pointer-events: auto; }
+      .hud-minimap { right: 0; top: 0; width: 220px; height: 200px; }
+      .hud-fun { position: absolute; left: 20px; top: 60px; }
+      .hud-red-btn { display: inline-block; width: 58px; height: 48px; }
+      .mc-win { background: #123; }
+      .es-win { left: 200px; top: 100px; width: 770px; height: 510px; }
+      .es-shop-win { left: 300px; top: 200px; width: 420px; height: 300px; z-index: 60; }
+      .es-farm { position: absolute; width: 106px; height: 64px; }
+      .es-ground { width: 102px; height: 56px; }
+      .es-shopslot { display: inline-block; width: 120px; height: 41px; }
+      .es-menu { position: absolute; left: 20px; bottom: 10px; }
+      .es-ibtn { display: inline-block; width: 58px; height: 59px; }
+    </style>
+  </head>
+  <body>
+    <div id="game"><canvas width="1600" height="900" style="width:1600px;height:900px"></canvas></div>
+    <div id="stage-frame"><div id="stage">
+      <div class="hud-minimap">
+        <div class="skin"><div class="hud-strip-text">Tiên Lạp Thành 307,162</div></div>
+        <div class="hud-fun"><div class="hud-red-btn">Trang Viên</div></div>
+      </div>
+      <div class="hud-self"><div class="hud-name">Redduss</div><div class="hud-lv">70</div></div>
+    </div></div>
+    <script>
+      document.querySelector("#game canvas").getContext("webgl2");
+
+      const CROPS = [
+        { name: "Nham Quái Thường", price: 10000, yield: 100, rare: false },
+        { name: "Tinh Thụ Thường", price: 10000, yield: 100, rare: false },
+        { name: "Tinh Quái Thường", price: 10000, yield: 100, rare: false },
+        { name: "Nham Quái Hiếm", price: 10000, yield: 50, rare: true },
+      ];
+      const HOUR = 3600000;
+
+      // Four workable plots, the rest locked - as on the live account.
+      const state = {
+        mode: "Thu hoạch",
+        stamina: 450,
+        plots: [
+          { slot: 1, state: "empty", crop: null, until: null },
+          { slot: 2, state: "empty", crop: null, until: null },
+          { slot: 3, state: "empty", crop: null, until: null },
+          { slot: 4, state: "empty", crop: null, until: null },
+          { slot: 5, state: "locked", crop: null, until: null },
+        ],
+      };
+      window.__fixture = {
+        planted: [], harvested: [], shopOpens: 0,
+        get plots() { return state.plots.map((p) => ({ ...p })); },
+        get stamina() { return state.stamina; },
+        setStamina(v) { state.stamina = v; render(); },
+        setPlot(slot, patch) { Object.assign(state.plots.find((p) => p.slot === slot), patch); render(); },
+      };
+
+      const stage = document.getElementById("stage");
+      let win = null;
+
+      document.querySelector(".hud-red-btn").addEventListener("click", () => {
+        if (win) return;
+        win = document.createElement("div");
+        win.className = "mc-win es-win";
+        win.innerHTML =
+          '<div class="mc-title"><div class="mc-title-text">Trang viên Pháp Thuật</div></div>' +
+          '<button class="mc-close" type="button">×</button>' +
+          '<div class="mc-body"><div class="es-scene es-abs"></div>' +
+          '<div class="es-portrait es-abs"><div class="es-pdata es-abs">' +
+          '<div class="es-line es-abs">Cấp độ trang viên: 1</div>' +
+          '<div class="es-line es-toggle es-abs" title="Mỗi lần trộm tốn 10 điểm hành động."></div>' +
+          "</div></div>" +
+          '<div class="es-menu es-abs">' +
+          '<button class="es-ibtn es-abs" title="Mở cửa hàng trang viên để trồng">Nuôi trồng</button>' +
+          '<button class="es-ibtn es-abs sel" title="Thu hoạch">Thu hoạch</button>' +
+          "</div></div>";
+        win.querySelector(".mc-close").addEventListener("click", () => { win.remove(); win = null; });
+        for (const b of win.querySelectorAll(".es-ibtn")) {
+          b.addEventListener("click", () => setMode(b.textContent.trim()));
+        }
+        stage.appendChild(win);
+        // The scene paints its plots a beat after the window, as the game does.
+        setTimeout(render, 120);
+      });
+
+      function setMode(mode) {
+        state.mode = mode;
+        for (const b of win.querySelectorAll(".es-ibtn")) {
+          b.classList.toggle("sel", b.textContent.trim() === mode);
+        }
+        if (mode === "Nuôi trồng") openShop();
+        render();
+      }
+
+      function render() {
+        if (!win) return;
+        win.querySelector(".es-toggle").textContent = `Lực h.động: ${state.stamina}/450`;
+        for (const old of win.querySelectorAll(".es-farm")) old.remove();
+        const body = win.querySelector(".mc-body");
+
+        state.plots.forEach((p, i) => {
+          // A plot ripens the moment it is planted; the wait is on replanting.
+          const ripe = p.state === "ripe";
+          const cooling = p.state === "cooling";
+          const el = document.createElement("div");
+          el.className = `es-farm es-abs${p.state === "locked" ? "" : " click"}${ripe ? " ripe" : ""}`;
+          el.style.left = `${20 + i * 110}px`;
+          el.style.top = "40px";
+          el.setAttribute("data-slot", String(p.slot));
+          if (p.until) el.setAttribute("data-until", String(p.until));
+          el.title =
+            p.state === "locked" ? "Chưa mở"
+            : ripe ? `${p.crop}\nThời gian trưởng thành: đã trưởng thành\nNhấp để thu hoạch`
+            : cooling ? `${p.crop}\nThời gian trồng lần sau: 15:00`
+            : "Đất trống - nhấp để trồng";
+          el.innerHTML =
+            `<div class="es-ground ${p.state === "locked" ? "locked" : cooling ? "frozen" : "open"}"></div>` +
+            (ripe ? '<div class="es-sprite es-abs"></div>' : "");
+
+          el.addEventListener("click", () => {
+            if (state.mode === "Thu hoạch" && ripe) {
+              window.__fixture.harvested.push(p.slot);
+              Object.assign(p, { state: "cooling", until: Date.now() + HOUR });
+              render();
+            }
+          });
+          body.appendChild(el);
+        });
+      }
+
+      function openShop() {
+        if (document.querySelector(".es-shop-win")) return;
+        const target = state.plots.find((p) => p.state === "empty");
+        if (!target) return;   // the shop only opens onto a free plot
+        window.__fixture.shopOpens++;
+
+        const shop = document.createElement("div");
+        shop.className = "mc-win es-shop-win";
+        shop.innerHTML =
+          '<div class="mc-title"><div class="mc-title-text">Shop trang viên</div></div>' +
+          '<button class="mc-close" type="button">×</button>' +
+          '<div class="mc-body"><div class="es-shop-canvas mc-box es-abs"><div class="es-shop-tile es-abs">' +
+          CROPS.map((c) =>
+            `<div class="es-shopslot mc-shopslot" title="${c.name}&#10;Giá: ${c.price} bạc · Năng Lượng: 100&#10;` +
+            `Sau khi nuôi trồng ở trang viên sẽ nhận ${c.yield} vật phẩm&#10;Thời gian sinh trưởng: 60 phút">` +
+            `<div class="es-sicon"></div>` +
+            `<div class="es-sname${c.rare ? " rare" : ""}">${c.name}</div>` +
+            `<div class="es-sprice">Giá: ${c.price} bạc</div></div>`).join("") +
+          "</div></div>" +
+          `<div class="es-shop-note es-abs">Chọn tinh quái để trồng vào ô đất ${target.slot}</div></div>`;
+        shop.querySelector(".mc-close").addEventListener("click", () => shop.remove());
+
+        for (const slot of shop.querySelectorAll(".es-shopslot")) {
+          slot.addEventListener("click", () => {
+            const name = slot.querySelector(".es-sname").textContent;
+            window.__fixture.planted.push({ slot: target.slot, crop: name });
+            // Planting ripens it immediately and closes the shop.
+            Object.assign(target, { state: "ripe", crop: name, until: null });
+            shop.remove();
+            setMode("Thu hoạch");
+          });
+        }
+        stage.appendChild(shop);
+      }
+    </script>
+  </body>
+</html>

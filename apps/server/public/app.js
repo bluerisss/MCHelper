@@ -372,6 +372,8 @@ function renderTask(node, task, account) {
   if (task.lastDetail && task.lastOutcome !== "skipped") meta.push(task.lastDetail);
   node.querySelector("[data-meta]").textContent = meta.join(" — ");
 
+  if (task.optionsSchema) schemas.set(`${account.accountId}:${task.taskId}`, task.optionsSchema);
+
   const gear = node.querySelector('[data-action="toggle-choices"]');
   gear.hidden = !task.configurable || !online(account);
 
@@ -388,12 +390,16 @@ function renderTask(node, task, account) {
 // `pendingSelection` holds unsaved ticks so a state refresh cannot wipe what
 // the operator is in the middle of choosing.
 const pendingSelection = new Map();
+/** The task's settings shape, learned from the state and used when saving. */
+const schemas = new Map();
 
 function wireChoices(node, accountId, taskId) {
   const key = `${accountId}:${taskId}`;
   const panel = node.querySelector("[data-choices]");
   const list = node.querySelector("[data-choice-list]");
   const hint = node.querySelector("[data-choices-hint]");
+  const limitRow = node.querySelector("[data-limit-row]");
+  const limitInput = node.querySelector("[data-limit-input]");
 
   node.querySelector('[data-action="toggle-choices"]').addEventListener("click", async (event) => {
     if (!panel.hidden) {
@@ -408,11 +414,24 @@ function wireChoices(node, accountId, taskId) {
 
     await withPending(`${key}:choices`, event.currentTarget, "…", async () => {
       const data = await post(`/api/accounts/${accountId}/tasks/${taskId}/choices`);
-      const selected = new Set(Array.isArray(data.selected?.dungeons) ? data.selected.dungeons : []);
+      const schema = schemas.get(key) ?? { choicesKey: "choices" };
+      const saved = data.selected?.[schema.choicesKey];
+      const selected = new Set(Array.isArray(saved) ? saved : []);
       pendingSelection.set(key, selected);
 
+      // The limit control only exists for tasks that declare one.
+      if (schema.limit) {
+        limitRow.hidden = false;
+        node.querySelector("[data-limit-label]").textContent = schema.limit.label;
+        limitInput.max = String(schema.limit.max);
+        const current = data.selected?.[schema.limit.key];
+        limitInput.value = typeof current === "number" ? String(current) : "";
+      } else {
+        limitRow.hidden = true;
+      }
+
       if (data.choices.length === 0) {
-        hint.textContent = "Game không trả về mục nào.";
+        hint.textContent = "Game không trả về mục nào (có thể mọi ô đang bận).";
         return;
       }
       hint.hidden = true;
@@ -434,9 +453,14 @@ function wireChoices(node, accountId, taskId) {
   });
   node.querySelector('[data-action="choices-save"]').addEventListener("click", (event) =>
     withPending(`${key}:save`, event.currentTarget, "Đang lưu…", async () => {
-      await post(`/api/accounts/${accountId}/tasks/${taskId}/options`, {
-        dungeons: [...(pendingSelection.get(key) ?? [])],
-      });
+      const schema = schemas.get(key) ?? { choicesKey: "choices" };
+      const payload = { [schema.choicesKey]: [...(pendingSelection.get(key) ?? [])] };
+      if (schema.limit) {
+        const raw = Number.parseInt(limitInput.value, 10);
+        // Blank means "no limit", so the key is simply omitted.
+        if (Number.isInteger(raw) && raw > 0) payload[schema.limit.key] = Math.min(raw, schema.limit.max);
+      }
+      await post(`/api/accounts/${accountId}/tasks/${taskId}/options`, payload);
       panel.hidden = true;
       pendingSelection.delete(key);
     }),

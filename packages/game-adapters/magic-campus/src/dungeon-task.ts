@@ -71,6 +71,7 @@ export class DailyDungeonTask implements AutomationTask {
   public readonly dailyLimit = 60;
   /** The operator picks which dungeons to run. */
   public readonly configurable = true;
+  public readonly optionsSchema = { choicesKey: "dungeons" } as const;
 
   readonly #adapter: MagicCampusAdapter;
   readonly #state: TaskStateStore;

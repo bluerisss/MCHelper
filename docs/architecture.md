@@ -154,6 +154,35 @@ that inspected a single root would report an empty UI in-game. If a second game
 turns out to need the same shape, that is the point to promote it into `core`,
 not before.
 
+## Resource use
+
+The game paints a WebGL canvas continuously. With no real GPU, Chromium
+emulates one in software, and that emulation - not the automation - is where
+almost all CPU goes. Measured with three signed-in accounts:
+
+| | CPU | RAM |
+| --- | --- | --- |
+| Before | ~623% | 997 MB |
+| After | ~90% | 762 MB |
+
+Two changes, both applied **only to background sessions**:
+
+1. **`--disable-webgl`** (plus `--disable-software-rasterizer`). The canvas
+   stops painting; every task still works, because the HUD, dungeon panel and
+   manor are all HTML overlaid on it. Biggest single win: ~155% → ~31% for one
+   session.
+2. **`deviceScaleFactor` 0.25** (`GAMEPILOT_BACKGROUND_SCALE`). Fewer pixels
+   to rasterise, with CSS layout untouched - selectors and bounding boxes are
+   unchanged. Measured 735% → 182% at full WebGL; the floor is clamped at 0.2
+   because at 0.1 the client failed to enter the world.
+
+A window the operator reveals keeps full rendering: it exists to be looked at.
+That is also why a screenshot of a *background* session shows no game art.
+
+The control panel's task loop also wakes at most every five minutes rather
+than every thirty seconds; a pass opens game panels, so waking ten times more
+often than needed was pure cost. A stop request still interrupts the sleep.
+
 ## Artifacts
 
 `ensureArtifactDirs` creates `screenshots/`, `metadata/` and `reports/` under

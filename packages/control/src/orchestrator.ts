@@ -4,7 +4,7 @@ import {
   type ManagedAccountSession,
   type NewAccountInput,
 } from "@gamepilot/accounts";
-import { PlaywrightBrowserRuntime } from "@gamepilot/browser-runtime";
+import { HEADLESS_ONLY_ARGS, PlaywrightBrowserRuntime } from "@gamepilot/browser-runtime";
 import {
   FileTaskOptionsStore,
   FileTaskStateStore,
@@ -51,6 +51,12 @@ export interface OrchestratorOptions {
    * "reveal" is refused. For a host with no display.
    */
   readonly neverReveal?: boolean;
+  /**
+   * Render scale for background sessions. A visible window always renders at
+   * full scale - it exists to be looked at - so this applies only to the
+   * headless browser, where the pixels are never seen.
+   */
+  readonly backgroundScale?: number;
   /**
    * Shared task state. Injected rather than built from a path because a task
    * may need the same store - two instances pointed at one file would clobber
@@ -350,8 +356,19 @@ export class Orchestrator {
     if (starting === undefined) {
       starting = (async () => {
         this.#log("info", null, visible ? "Đang mở trình duyệt hiện…" : "Đang khởi động trình duyệt ngầm…");
+        const scale = this.#options.backgroundScale ?? 1;
         const runtime = new PlaywrightBrowserRuntime(
-          { ...this.#options.runtimeOptions, headless: !visible },
+          {
+            ...this.#options.runtimeOptions,
+            headless: !visible,
+            // Only the background browser is cut back: its pixels are never
+            // seen, and painting them is what costs the CPU. A revealed
+            // window keeps full rendering so the game looks right.
+            deviceScaleFactor: visible ? this.#options.runtimeOptions.deviceScaleFactor : scale,
+            extraArgs: visible
+              ? (this.#options.runtimeOptions.extraArgs ?? [])
+              : [...(this.#options.runtimeOptions.extraArgs ?? []), ...HEADLESS_ONLY_ARGS],
+          },
           this.#logger,
         );
         await runtime.launch();
@@ -506,7 +523,10 @@ export class Orchestrator {
       store: this.#taskState,
       limits,
       logger: this.#scopedLogger(accountId, taskId),
-      maxSleepMs: 30_000,
+      // Five minutes, not thirty seconds: a pass opens game panels and reads
+      // the DOM, so waking ten times more often than needed is pure cost. A
+      // stop request still interrupts the sleep immediately.
+      maxSleepMs: 5 * 60_000,
       onPass: (results) => {
         for (const result of results) runtime.lastResults.set(result.taskId, result);
         void this.refresh(accountId).catch(() => undefined);
@@ -587,13 +607,15 @@ export class Orchestrator {
     const decision = gate(state, limits);
     const result = runtime.lastResults.get(task.id) ?? null;
     const saved = this.#taskOptions.get(runtime.account.id, task.id);
-    const selected = Object.values(saved).find((value) => Array.isArray(value));
+    const schema = task.optionsSchema ?? null;
+    const selected = schema === null ? undefined : saved[schema.choicesKey];
 
     return {
       taskId: task.id,
       displayName: task.displayName,
       configurable: task.configurable === true,
       selectedCount: Array.isArray(selected) ? selected.length : 0,
+      optionsSchema: schema,
       running: runtime.loops.has(task.id),
       stopping: runtime.stopping.has(task.id),
       runsToday: state.runsToday,

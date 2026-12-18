@@ -7,6 +7,7 @@ Modular, multi-game browser automation platform.
 - **Phase 3 - complete:** unattended tasks. First utility: pet arena.
 - **Phase 4 - complete:** local control panel with a window per account.
 - **Phase 5 - complete:** daily dungeons (`Phụ bản`), with per-account dungeon selection.
+- **Phase 6 - complete:** manor (`Trang viên`) - harvest and replant every 90 minutes.
 
 The game ships most of its own automation, so GamePilot handles the parts you
 would otherwise click by hand - pacing, quotas and bookkeeping across accounts.
@@ -95,6 +96,11 @@ dungeon per day). Tick the dungeons with the ⚙ button on the task row - the
 list is read from your character's own game, so level-gated dungeons show as
 unavailable. See [`docs/phase-5.md`](docs/phase-5.md).
 
+**Trang viên** harvests ripe plots and replants them every 90 minutes. Crops
+are read from the in-game shop (price, yield, growth time) and ticked with ⚙;
+a "số ô tối đa mỗi lượt" field caps the spend. See
+[`docs/phase-6.md`](docs/phase-6.md).
+
 ### Discovery (Phase 1)
 
 | Command | What it does |
@@ -157,8 +163,12 @@ Each account runs in its own browser context, so cookies and storage never
 mix. After a first sign-in, its session is cached in
 `.gamepilot/state/<id>.json` and later runs skip the login form.
 
-Up to **10 accounts** run simultaneously. Each holds a live browser context for
-the whole run, so budget roughly 150-250 MB of Chromium per account.
+Up to **10 accounts** run simultaneously. Background sessions run with WebGL
+disabled and at quarter render scale - the game's canvas is never looked at,
+and emulating a GPU for it was ~85% of the tool's CPU use. Three accounts cost
+roughly 90% CPU and 760 MB; a window you reveal renders at full quality.
+
+Tune with `GAMEPILOT_BACKGROUND_SCALE` (0.2-1, default 0.25).
 
 ## Documentation
 
@@ -168,6 +178,7 @@ the whole run, so budget roughly 150-250 MB of Chromium per account.
 - [`docs/phase-3.md`](docs/phase-3.md) - unattended tasks and the pet-arena utility.
 - [`docs/phase-4.md`](docs/phase-4.md) - the control panel.
 - [`docs/phase-5.md`](docs/phase-5.md) - daily dungeons.
+- [`docs/phase-6.md`](docs/phase-6.md) - the manor.
 - [`artifacts/reports/discovery-report.md`](artifacts/reports/discovery-report.md) - machine-generated report from the latest run.
 
 ## Operating rules

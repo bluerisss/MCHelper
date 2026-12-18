@@ -73,6 +73,7 @@ const main = async (): Promise<void> => {
     runtimeOptions: config.runtime,
     neverReveal,
     backgroundScale: config.backgroundScale,
+    revealScale: config.revealScale,
     taskState: sharedState,
     taskOptions,
     logger,
@@ -91,6 +92,11 @@ const main = async (): Promise<void> => {
       ? "Running without a display: sessions stay in the background and cannot be shown."
       : 'Sessions run in the background. Use "Hiện phiên" to open a window for one.',
   );
+  if (config.revealScale < 1) {
+    logger.info(
+      `A revealed window opens at ${String(Math.round(config.revealScale * 100))}% of the configured viewport.`,
+    );
+  }
   if (config.backgroundScale < 1) {
     logger.info(
       `Background sessions render at ${String(config.backgroundScale)}x to save CPU; ` +

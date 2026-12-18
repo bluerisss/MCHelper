@@ -177,6 +177,11 @@ roughly 90% CPU and 760 MB; a window you reveal renders at full quality.
 
 Tune with `GAMEPILOT_BACKGROUND_SCALE` (0.2-1, default 0.25).
 
+A window opened with **Hiện phiên** uses half the configured viewport
+(`GAMEPILOT_REVEAL_SCALE`, default 0.5, floored at 800x450). That is for the
+screen space, not for speed: a visible window renders on the real GPU, and
+measured it costs the same either way.
+
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) - module boundaries and the interfaces future phases build on.

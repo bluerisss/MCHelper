@@ -60,7 +60,17 @@ export const CONFIRM_YES = "Có";
 
 export const DUNGEON_TAB_LABEL = "Phụ bản";
 /** Quest names are "Mở Nhiệm Vụ <dungeon>", so this is how one is matched. */
-export const QUEST_PREFIX = "Mở Nhiệm Vụ";
+/**
+ * How the NPC titles its quests.
+ *
+ * Not one wording: most read "Mở Nhiệm Vụ <dungeon>", but at least one reads
+ * "Mở Cửa <dungeon>". Stripping only the first leaves `Mở Cửa Lục Tiên Cảnh`
+ * as the dungeon name, which then matches nothing on the board.
+ */
+export const QUEST_PREFIXES = ["Mở Nhiệm Vụ", "Mở Cửa", "Nhiệm Vụ"] as const;
+
+/** Kept for the single-prefix case; prefer `QUEST_PREFIXES`. */
+export const QUEST_PREFIX = QUEST_PREFIXES[0];
 
 /**
  * Daily tickets per dungeon. The NPC stops offering a dungeon's quest once
@@ -213,11 +223,12 @@ export const travelToDungeonNpc = async (
 // --- NPC dialog ------------------------------------------------------------
 
 export const readNpcQuests = async (session: BrowserSession): Promise<readonly NpcQuest[]> =>
-  session.evaluate((args: { quest: string; qname: string; mark: string; prefix: string }): NpcQuest[] =>
+  session.evaluate((args: { quest: string; qname: string; mark: string; prefixes: readonly string[] }): NpcQuest[] =>
     [...document.querySelectorAll(args.quest)].map((button) => {
       const rect = button.getBoundingClientRect();
       const label = (button.querySelector(args.qname)?.textContent ?? "").trim();
-      const dungeonName = label.startsWith(args.prefix) ? label.slice(args.prefix.length).trim() : label;
+      const prefix = args.prefixes.find((candidate) => label.startsWith(candidate));
+      const dungeonName = prefix === undefined ? label : label.slice(prefix.length).trim();
 
       // Three independent signals agree; the glyph is the primary one and the
       // title is the fallback if the game ever restyles the marks.
@@ -242,7 +253,7 @@ export const readNpcQuests = async (session: BrowserSession): Promise<readonly N
     quest: DUNGEON_SELECTORS.npcQuest,
     qname: DUNGEON_SELECTORS.npcQuestName,
     mark: ".npc-mark",
-    prefix: QUEST_PREFIX,
+    prefixes: QUEST_PREFIXES,
   });
 
 /**
@@ -250,48 +261,40 @@ export const readNpcQuests = async (session: BrowserSession): Promise<readonly N
  *
  * A dungeon ticket takes two presses, not one: clicking the quest in the NPC
  * dialog opens a detail window whose button reads "Nhận" (take it) or "Xong"
- * (hand it in), and only the full `Nhận → Xong` cycle yields a ticket. An
- * earlier version clicked the quest and stopped, which took nothing at all.
+ * (hand it in), and only the full `Nhận → Xong` cycle yields a ticket.
+ *
+ * **Both presses must be real mouse events.** A page-side `.click()` on the
+ * quest row does nothing but close the NPC dialog - no detail window opens,
+ * so the cycle never starts and no ticket is ever collected. Measured on the
+ * live client after a run reported taking nothing.
+ *
+ * `name` is the quest's own full label where the caller has it - matched
+ * exactly, so two quests sharing a word cannot be confused - and a bare
+ * dungeon name otherwise, which falls back to a substring match.
  *
  * Returns the label that was pressed, so the caller can count cycles.
  */
 export const stepNpcQuest = async (
   session: BrowserSession,
-  dungeonName: string,
+  name: string,
 ): Promise<string | null> => {
-  const opened = await session.evaluate((args: { quest: string; qname: string; name: string; prefix: string }) => {
-    const matches = (label: string): boolean => {
-      const bare = label.startsWith(args.prefix) ? label.slice(args.prefix.length).trim() : label;
-      const a = bare.toLowerCase();
-      const b = args.name.trim().toLowerCase();
-      return a === b || a.startsWith(b) || b.startsWith(a);
-    };
-    const match = [...document.querySelectorAll(args.quest)].find((button) =>
-      matches((button.querySelector(args.qname)?.textContent ?? "").trim()),
-    );
-    if (match === undefined) return false;
-    (match as HTMLElement).click();
-    return true;
-  }, {
-    quest: DUNGEON_SELECTORS.npcQuest,
-    qname: DUNGEON_SELECTORS.npcQuestName,
-    name: dungeonName,
-    prefix: QUEST_PREFIX,
-  });
-  if (!opened) return null;
+  const rowBy = (match: string): string =>
+    `${DUNGEON_SELECTORS.npcQuest}:has(${DUNGEON_SELECTORS.npcQuestName}:${match}(${JSON.stringify(name)}))`;
 
+  const exact = rowBy("text-is");
+  const row = (await session.isVisible(exact)) ? exact : rowBy("has-text");
+  if (!(await session.isVisible(row))) return null;
+
+  await session.clickSelector(row);
   if (!(await session.waitForSelector(DUNGEON_SELECTORS.questWindow, "visible", 8000))) return null;
-  const pressed = await session.evaluate((selector: string) => {
-    const button = document.querySelector(selector);
-    if (button === null) return null;
-    const label = (button.textContent ?? "").trim();
-    (button as HTMLElement).click();
-    return label;
-  }, DUNGEON_SELECTORS.questButton);
+
+  const pressed = await session.innerText(DUNGEON_SELECTORS.questButton);
+  if (pressed === null || pressed.trim() === "") return null;
+  await session.clickSelector(DUNGEON_SELECTORS.questButton);
 
   // Both presses close the dialogs, so the NPC has to be reopened to continue.
   await session.wait(2200);
-  return pressed;
+  return pressed.trim();
 };
 
 /** True when the NPC still offers a quest for this dungeon. */

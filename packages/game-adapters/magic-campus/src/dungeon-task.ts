@@ -18,6 +18,7 @@ import {
   readAutoDungeonPanel,
   readDungeonTable,
   readNpcQuests,
+  type NpcQuest,
   sameDungeon,
   startAutoDungeon,
   stepNpcQuest,
@@ -325,6 +326,29 @@ export class DailyDungeonTask implements AutomationTask {
 
     if (!(await openDungeonBoard(context.session))) return { tickets, notes };
     const table = await readDungeonTable(context.session);
+
+    // A quest above the character's level is offered but cannot be taken, so
+    // it would otherwise look like a dungeon the task simply skipped. Name it.
+    const level = (await this.#adapter.readHud(context.session)).character?.level ?? null;
+    const tooHigh = new Set<string>();
+    if (level !== null) {
+      for (const name of selected) {
+        const required = table.find((entry) => sameDungeon(entry.name, name))?.requiredLevel ?? null;
+        // A dungeon the board does not list (Thám Hiểm Di Tích) states no
+        // level, and an unknown requirement is not grounds for skipping it.
+        if (required !== null && required > level) {
+          tooHigh.add(name);
+          notes.push(`${name}: cần cấp ${String(required)}, nhân vật đang cấp ${String(level)}`);
+        }
+      }
+    }
+    const reachableSelection = selected.filter((name) => !tooHigh.has(name));
+    if (reachableSelection.length === 0) {
+      await closeDungeonBoard(context.session);
+      notes.push("không có phụ bản nào trong tầm cấp độ");
+      return { tickets, notes };
+    }
+
     // Any reachable row goes to the same NPC, so any one of them is a route.
     const route = table.find((entry) => entry.reachable);
     if (route === undefined) {
@@ -334,28 +358,43 @@ export class DailyDungeonTask implements AutomationTask {
     }
     if (!(await travelToDungeonNpc(context.session, route.name))) {
       await closeDungeonBoard(context.session);
-      notes.push("không đi tới được NPC");
+      // Measured: the character walks over but the NPC stays silent once it
+      // has no quest this character can act on - every quest either taken to
+      // its daily cap or gated above the character's level. It is not a
+      // travel failure, and retrying today will not change it.
+      notes.push("NPC không mở hội thoại - thường là đã hết quest nhận được hôm nay");
       return { tickets, notes };
     }
 
     // Two presses per ticket, three tickets per dungeon, plus slack for a
-    // quest that is already half-done when we arrive.
-    const maxSteps = selected.length * (TICKETS_PER_DUNGEON * 2 + 2);
+    // quest found already half-done and for a press that has to be retried
+    // on the next lap.
+    const maxSteps = reachableSelection.length * (TICKETS_PER_DUNGEON * 2 + 4);
     const exhausted = new Set<string>();
+    let stoppedBecause: "finished" | "steps" | "npc" = "steps";
+    let lastOffered: readonly NpcQuest[] = [];
 
-    for (let step = 0; step < maxSteps; step += 1) {
-      if (!(await this.#reopenNpc(context, route.name))) break;
+    let step = 0;
+    for (; step < maxSteps; step += 1) {
+      if (!(await this.#reopenNpc(context, route.name))) {
+        stoppedBecause = "npc";
+        break;
+      }
 
       const offered = await readNpcQuests(context.session);
+      lastOffered = offered;
       const target = offered.find(
         (quest) =>
           quest.available &&
-          selected.some((name) => sameDungeon(name, quest.dungeonName)) &&
+          reachableSelection.some((name) => sameDungeon(name, quest.dungeonName)) &&
           !exhausted.has(quest.dungeonName),
       );
-      if (target === undefined) break;
+      if (target === undefined) {
+        stoppedBecause = "finished";
+        break;
+      }
 
-      const pressed = await stepNpcQuest(context.session, target.dungeonName);
+      const pressed = await stepNpcQuest(context.session, target.label);
       if (pressed === null) {
         exhausted.add(target.dungeonName);
         notes.push(`không thao tác được quest ${target.dungeonName}`);
@@ -365,14 +404,34 @@ export class DailyDungeonTask implements AutomationTask {
       if (/xong/i.test(pressed)) tickets.push(target.dungeonName);
     }
 
+    // What the NPC last offered decides whether a dungeon with no tickets is
+    // genuinely finished or was simply never reached. Re-opening the dialog
+    // just to ask would cost a full travel timeout whenever it has nothing
+    // left to say, so the final read from the loop is used instead.
+    const remaining = lastOffered;
+
     await leaveNpc(context.session);
     await closeDungeonBoard(context.session);
 
+    if (stoppedBecause === "steps") {
+      notes.push(`dừng sau ${String(step)} thao tác (chạm trần an toàn) - chưa chắc đã xong`);
+    } else if (stoppedBecause === "npc") {
+      notes.push("mất kết nối với NPC giữa chừng - chưa chắc đã xong");
+    }
+
     const perDungeon = new Map<string, number>();
     for (const name of tickets) perDungeon.set(name, (perDungeon.get(name) ?? 0) + 1);
-    for (const name of selected) {
+    for (const name of reachableSelection) {
       const got = [...perDungeon.entries()].find(([key]) => sameDungeon(key, name))?.[1] ?? 0;
-      if (got === 0) notes.push(`${name}: không nhận thêm vé nào (có thể đã đủ hôm nay)`);
+      if (got > 0) continue;
+      const stillOffered = remaining.some(
+        (quest) => quest.available && sameDungeon(name, quest.dungeonName),
+      );
+      notes.push(
+        stillOffered
+          ? `${name}: KHÔNG nhận được vé nào dù NPC vẫn còn quest - cần xem lại`
+          : `${name}: không còn quest ở NPC (đã đủ hôm nay)`,
+      );
     }
     return { tickets, notes };
   }

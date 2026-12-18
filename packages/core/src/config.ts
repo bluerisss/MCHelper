@@ -22,6 +22,8 @@ export interface GamePilotConfig {
   readonly accountsFile: string;
   /** Render scale applied to background sessions. 1 = full. */
   readonly backgroundScale: number;
+  /** Size of a revealed window, as a fraction of the viewport. 1 = full. */
+  readonly revealScale: number;
 }
 
 export interface Credentials {
@@ -155,6 +157,19 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): GamePilotConfi
     Math.max(0.2, readNumber(env, "GAMEPILOT_BACKGROUND_SCALE", 0.25)),
   );
 
+  /**
+   * How much of the configured viewport a revealed window uses.
+   *
+   * A window exists to be looked at, so it renders at full quality - but it
+   * need not be full size. Half the dimensions is a quarter of the pixels.
+   * Measured: 800x450 still enters the world and reads the HUD; 640x360 does
+   * not, so the result is floored rather than trusted blindly.
+   */
+  const revealScale = Math.min(
+    1,
+    Math.max(0.25, readNumber(env, "GAMEPILOT_REVEAL_SCALE", 0.5)),
+  );
+
   const rawClientUrl = env["GAMEPILOT_GAME_CLIENT_URL"]?.trim() ?? "";
   const gameClientUrl =
     rawClientUrl === "" ? null : assertHttpUrl(rawClientUrl, "GAMEPILOT_GAME_CLIENT_URL");
@@ -184,6 +199,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): GamePilotConfi
     },
     accountsFile,
     backgroundScale,
+    revealScale,
     credentials: username !== "" && password !== "" ? { username, password } : null,
   };
 };

@@ -179,6 +179,22 @@ Two changes, both applied **only to background sessions**:
 A window the operator reveals keeps full rendering: it exists to be looked at.
 That is also why a screenshot of a *background* session shows no game art.
 
+It does open at **half the configured viewport** (`GAMEPILOT_REVEAL_SCALE`,
+default 0.5, floored at 800x450 because the client cannot enter the world
+below that). Measured, the saving is not what one would expect:
+
+| Revealed window | CPU (20s sample) | RAM |
+| --- | --- | --- |
+| 1600x900 | 48% of a core | 881 MB |
+| 800x450 | 45% of a core | 1105 MB |
+
+Essentially nothing. A headed browser uses the **real GPU**, so pixel count is
+cheap and what costs is the game's own JavaScript, which a smaller window does
+not change. The RAM figures differ by more than the window does and are
+dominated by run-to-run variance. The smaller window is worth having for the
+screen space it leaves, not for the resources it saves - unlike the background
+sessions above, where WebGL emulation made the pixel count decisive.
+
 The control panel's task loop also wakes at most every five minutes rather
 than every thirty seconds; a pass opens game panels, so waking ten times more
 often than needed was pure cost. A stop request still interrupts the sleep.

@@ -34,6 +34,11 @@ Run a single test file with `npx vitest run tests/unit/coordinates.test.ts`.
   `AutomationTask`, not a scheduler change.
 - **`control` must stay game-agnostic too.** It depends on `GameAuthenticator`,
   `GameSessionPreparer` and `GameStatusProvider` - never on an adapter class.
+- **Shrinking a *revealed* window saves almost nothing.** It renders on the
+  real GPU, so pixels are cheap and the cost is the game's JavaScript;
+  measured 48% -> 45% of a core between 1600x900 and 800x450. Do not reach for
+  `GAMEPILOT_REVEAL_SCALE` as a performance fix - the background settings
+  below are where the CPU actually goes.
 - **Background sessions run with WebGL off and at 0.25 render scale.** The
   canvas emulation is ~85% of the tool's CPU use, and no task needs the canvas
   - they all read DOM. Never apply `HEADLESS_ONLY_ARGS` to a revealed window,
@@ -191,6 +196,41 @@ blocks every other task on that account.
 sweep that harvests only what was already ripe leaves everything it just
 planted standing in the ground, and the timer does not start until something
 takes it. Harvest after planting, in the same pass.
+
+## Gotcha: a scripted `.click()` is not a click to this game
+
+Several controls listen for real pointer events and ignore `element.click()`
+dispatched from `session.evaluate`. The NPC quest row is one: a scripted click
+closes the dialog and opens no detail window, so the `Nhận → Xong` cycle never
+starts and **no ticket is ever collected** - which is how the dungeon task
+silently took nothing twice. The activity strip's icons behave the same way.
+Use `session.clickSelector` (a real mouse event) for anything the game must
+react to; keep page-side clicking for hit-testing a button that spends
+something, where the DOM click follows a check the game also sees.
+
+`tests/fixtures/dungeon-page.html` listens on `pointerdown` for exactly this
+reason, so a regression fails offline instead of passing against a fixture
+that is more forgiving than the game.
+
+## Gotcha: the dungeon NPC goes silent when it has nothing to give
+
+With no takeable quest left - every one at its daily cap or above the
+character's level - the character walks to the NPC and the dialog never
+opens. `travelToDungeonNpc` returns false, which reads like a travel failure
+and is not: it is the game saying "nothing today". Report it that way, and
+check the character's level against the board's `requiredLevel` first, or a
+level-gated quest looks like one the task silently skipped.
+
+Never explain an empty result with a guess. "có thể đã đủ hôm nay" was printed
+whether the NPC was empty, the loop ran out of steps, or the dialog could not
+be reopened - three different things, one reassuring sentence, and the
+operator had no way to tell which.
+
+## Gotcha: the NPC does not title its quests one way
+
+Most read `Mở Nhiệm Vụ <dungeon>`, at least one reads `Mở Cửa <dungeon>`.
+Stripping only the first prefix leaves `Mở Cửa Lục Tiên Cảnh` as the dungeon
+name, which matches nothing on the board. `QUEST_PREFIXES` carries them all.
 
 ## Gotcha: quest marks are `!` AND `?`
 

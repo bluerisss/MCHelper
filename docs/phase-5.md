@@ -197,3 +197,70 @@ board, travel, the two-press quest cycle with its three-ticket cap, paginated
 cards, the late render, the cost dialog, the finished-reward state, and the
 ticket requirement - including switches to withhold a ticket or refuse a start
 outright, which is what the counting rules are tested against.
+
+
+## Correction (2026-12-18): the quest cycle never ran
+
+A live run again reported taking no tickets. Two faults, both in the step that
+takes a quest:
+
+1. **The click was not a click.** `stepNpcQuest` pressed the quest row with a
+   page-side `element.click()`. The live client ignores that: the NPC dialog
+   closes and no `.qp-win` opens, so the wait for the detail window times out
+   and the function returns "could not act on quest". A real mouse event
+   (`session.clickSelector`) opens it immediately. The offline fixture had been
+   accepting the scripted click, so the tests passed while the game did
+   nothing; it now listens on `pointerdown`, like the game.
+
+2. **One prefix, two wordings.** `Mở Cửa Lục Tiên Cảnh` kept its prefix because
+   only `Mở Nhiệm Vụ` was stripped, so that dungeon's name matched nothing.
+
+After the fix, a full run on `namdongngac2`:
+
+```
+RUN: performed
+  đã khởi động: Mê Huyễn Động, Kho Báu Đại Mạc, Thám Hiểm Di Tích;
+  nhận 9 vé: Kho Báu Đại Mạc, Mê Huyễn Động, Thám Hiểm
+  books 5 -> 2
+```
+
+Nine tickets: three per dungeon, as intended.
+
+
+## Correction (2026-12-18, second pass): the log explained nothing
+
+`namdongngac0` and `namdongngac1` reported "không nhận thêm vé nào (có thể đã
+đủ hôm nay)" while quests were plainly still listed at the NPC. Two separate
+things were wrong.
+
+**The note was a guess presented as a fact.** It was printed for every dungeon
+that ended with zero tickets - whether the NPC really had nothing left, the
+loop ran out of steps, or the dialog could not be reopened. It now reports
+what was actually observed:
+
+- `… : không còn quest ở NPC (đã đủ hôm nay)` - the NPC stopped offering it;
+- `… : KHÔNG nhận được vé nào dù NPC vẫn còn quest - cần xem lại` - a real
+  fault, said plainly;
+- `dừng sau N thao tác (chạm trần an toàn)` / `mất kết nối với NPC giữa chừng`
+  when the loop ended early rather than finishing.
+
+**The level gate was invisible.** `namdongngac0` is level 52. Of the four
+quests the NPC offers, only `Mê Huyễn Động` (50) and `Thám Hiểm` are within
+reach; `Kho Báu Đại Mạc` (60) and `Lục Tiên Cảnh` (80) are listed but cannot
+be taken. Those are the quests that "remained". The task now reads the
+character's level alongside the board and says so:
+
+```
+Kho Báu Đại Mạc: cần cấp 60, nhân vật đang cấp 52
+Lục Tiên Cảnh: cần cấp 80, nhân vật đang cấp 52
+NPC không mở hội thoại - thường là đã hết quest nhận được hôm nay
+```
+
+Measured on four accounts: with a takeable quest left the NPC dialog opens
+normally; with none - every quest either at its daily cap or above the
+character's level - the character walks over and the dialog never opens at
+all. `travelToDungeonNpc` returning false there is the game saying "nothing to
+do", not a travel failure, and it is reported as such.
+
+A dungeon the board does not list (`Thám Hiểm Di Tích`) states no level, and
+an unknown requirement is never grounds for skipping it.

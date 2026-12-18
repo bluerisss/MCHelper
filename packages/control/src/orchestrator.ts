@@ -23,6 +23,7 @@ import type {
   GameSessionPreparer,
   GameStatusProvider,
   Logger,
+  Size,
   TaskChoice,
   TaskChoiceProvider,
   LogLevel,
@@ -57,6 +58,11 @@ export interface OrchestratorOptions {
    * headless browser, where the pixels are never seen.
    */
   readonly backgroundScale?: number;
+  /**
+   * Size of a revealed window as a fraction of the configured viewport.
+   * Fewer pixels to paint, at full rendering quality.
+   */
+  readonly revealScale?: number;
   /**
    * Shared task state. Injected rather than built from a path because a task
    * may need the same store - two instances pointed at one file would clobber
@@ -361,6 +367,9 @@ export class Orchestrator {
           {
             ...this.#options.runtimeOptions,
             headless: !visible,
+            viewport: visible
+              ? shrink(this.#options.runtimeOptions.viewport, this.#options.revealScale ?? 1)
+              : this.#options.runtimeOptions.viewport,
             // Only the background browser is cut back: its pixels are never
             // seen, and painting them is what costs the CPU. A revealed
             // window keeps full rendering so the game looks right.
@@ -717,6 +726,23 @@ export class Orchestrator {
 export class ControlError extends Error {
   public override readonly name = "ControlError";
 }
+
+/**
+ * Scales a viewport down, with a floor the game still works at.
+ *
+ * Measured on the live client: 800x450 enters the world and reads the HUD;
+ * 640x360 fails to enter it at all. Shrinking past that would trade a window
+ * the operator cannot use for resources they did not need to save.
+ */
+const MIN_USABLE_VIEWPORT = { width: 800, height: 450 } as const;
+
+const shrink = (viewport: Size, scale: number): Size => {
+  if (scale >= 1) return viewport;
+  return {
+    width: Math.max(MIN_USABLE_VIEWPORT.width, Math.round(viewport.width * scale)),
+    height: Math.max(MIN_USABLE_VIEWPORT.height, Math.round(viewport.height * scale)),
+  };
+};
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

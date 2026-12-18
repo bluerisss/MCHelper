@@ -61,12 +61,16 @@
         // the card called "Thám Hiểm Di Tích".
         tickets: { "Mê Huyễn Động": 0, "Kho Báu Đại Mạc": 0, "Thám Hiểm": 0 },
         // Tickets collected today - the cap the NPC enforces.
-        collectedToday: { "Mê Huyễn Động": 0, "Kho Báu Đại Mạc": 0, "Thám Hiểm": 0 },
+        // "Lục Tiên Cảnh" is here for its wording: the NPC titles that one
+        // "Mở Cửa X" rather than "Mở Nhiệm Vụ X".
+        collectedToday: { "Mê Huyễn Động": 0, "Kho Báu Đại Mạc": 0, "Thám Hiểm": 0, "Lục Tiên Cảnh": 0 },
         // Half-finished quests: taken ("Nhận" done) but not handed in.
         taken: new Set(),
       };
       window.__fixture = { started: [], tickets: [], presses: [], collected: [], confirmed: 0, declined: 0,
         refuseStart: new Set(),
+        /** Quests whose row swallows the press, as a stuck one would. */
+        refuseQuest: new Set(),
         get books() { return state.books; },
         get ticketCounts() { return { ...state.collectedToday }; },
         get held() { return { ...state.tickets }; },
@@ -145,12 +149,21 @@
           const mark = taken ? "?" : "!";
           const title = taken ? "Hoàn thành" : "Có thể nhận";
           const cls = taken ? "npc-quest s104" : "npc-quest s102";
+          // The NPC does not use one wording: at least one quest reads
+          // "Mở Cửa X" rather than "Mở Nhiệm Vụ X".
+          const prefix = n === "Lục Tiên Cảnh" ? "Mở Cửa" : "Mở Nhiệm Vụ";
           return `<button class="${cls}" type="button" title="${title}">` +
             `<span class="npc-mark">${mark}</span>` +
-            `<span class="npc-qname">Mở Nhiệm Vụ ${n}</span></button>`;
+            `<span class="npc-qname">${prefix} ${n}</span></button>`;
         }).join("");
         for (const b of list.querySelectorAll(".npc-quest")) {
-          b.addEventListener("click", () => {
+          // The live client ignores a scripted `element.click()` here - only a
+          // real pointer press opens the detail window. Listening on
+          // `pointerdown` reproduces that, so a regression to a DOM click
+          // fails offline instead of silently taking no quest.
+          b.addEventListener("pointerdown", () => {
+            const qname = (b.querySelector(".npc-qname")?.textContent ?? "").trim();
+            if ([...window.__fixture.refuseQuest].some((n) => qname.includes(n))) return;
             const name = b.querySelector(".npc-qname").textContent.replace("Mở Nhiệm Vụ ", "").trim();
             // Clicking opens the detail window; it does NOT take the quest.
             openQuestDetail(name);
@@ -167,7 +180,7 @@
           '<div class="qp-npc-name qc-abs">Người Dò Hang</div>' +
           '<div class="qp-speech mc-scroll qc-abs">…</div>' +
           `<div class="qp-bar qc-abs"><button class="mc-btn" type="button">${label}</button></div>`);
-        w.querySelector(".qp-bar button").addEventListener("click", () => {
+        w.querySelector(".qp-bar button").addEventListener("pointerdown", () => {
           window.__fixture.presses.push(`${label}:${name}`);
           if (label === "Nhận") {
             state.taken.add(name);

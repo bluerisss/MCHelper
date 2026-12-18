@@ -162,6 +162,56 @@ describe("event board", () => {
 });
 
 describe("travel and quests", () => {
+  it("names the level gate instead of calling the dungeon skipped", async () => {
+    // The NPC offers quests the character cannot take; without this the log
+    // just says "no tickets" and the operator cannot tell why.
+    const result = await new DailyDungeonTask({ adapter, stateStore: await freshStore() }).run(
+      context(["Quỷ Hút Máu"]),
+    );
+    expect(result.detail).toContain("cần cấp 120");
+    expect(result.detail).toContain("nhân vật đang cấp 70");
+  });
+
+  it("says a dungeon is done only when the NPC stops offering it", async () => {
+    await setTickets("Mê Huyễn Động", TICKETS_PER_DUNGEON);
+
+    const result = await new DailyDungeonTask({ adapter, stateStore: await freshStore() }).run(
+      context(["Mê Huyễn Động"]),
+    );
+    expect(result.detail).toContain("đã đủ hôm nay");
+  });
+
+  it("takes a quest the game's way - a scripted click is ignored", async () => {
+    await openDungeonBoard(session);
+    const table = await readDungeonTable(session);
+    await travelToDungeonNpc(session, table.find((row) => row.reachable)!.name);
+
+    // The live NPC ignores `element.click()`: the row closes the dialog and no
+    // detail window opens, so the Nhận → Xong cycle never starts. The fixture
+    // listens on pointerdown for exactly this reason.
+    const scripted = await session.evaluate((selector: string) => {
+      const row = document.querySelector(selector);
+      if (row === null) return false;
+      (row as HTMLElement).click();
+      return true;
+    }, "#stage .mc-win.npc-win .npc-quest");
+    expect(scripted).toBe(true);
+    expect(await session.isVisible("#stage .mc-win.qp-win")).toBe(false);
+  });
+
+  it("strips every wording the NPC uses for a quest title", async () => {
+    await openDungeonBoard(session);
+    const table = await readDungeonTable(session);
+    await travelToDungeonNpc(session, table.find((row) => row.reachable)!.name);
+
+    // "Mở Cửa X" is as real as "Mở Nhiệm Vụ X"; leaving the prefix on makes
+    // the name match nothing on the board.
+    const quests = await readNpcQuests(session);
+    for (const quest of quests) {
+      expect(quest.dungeonName).not.toMatch(/^Mở (Nhiệm Vụ|Cửa)/);
+    }
+  });
+
   it("walks to the NPC and opens the dialog", async () => {
     await openDungeonBoard(session);
     expect(await travelToDungeonNpc(session, "Mê Huyễn Động", 8000)).toBe(true);
@@ -182,6 +232,8 @@ describe("travel and quests", () => {
       "Mê Huyễn Động",
       "Kho Báu Đại Mạc",
       "Thám Hiểm",
+      // Titled "Mở Cửa …" rather than "Mở Nhiệm Vụ …", and still stripped.
+      "Lục Tiên Cảnh",
     ]);
     expect(quests.every((quest) => quest.available)).toBe(true);
   });
